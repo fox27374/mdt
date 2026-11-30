@@ -1,6 +1,9 @@
 # No quotes around values — podman-compose treats them literally.
 SWITCH_USERNAME=admin
 SWITCH_PASSWORD=letmein
+# Login for switches/WLCs tagged mdt-creds-old in NetBox (devices not yet moved to SWITCH_*).
+SWITCH_OLD_USERNAME=admin
+SWITCH_OLD_PASSWORD=letmein
 FW_USERNAME=admin
 FW_PASSWORD=letmein
 # NetBox v2 token (nbt_...), read only when the NetBox loader is on (mdt.yaml `loader:`).
