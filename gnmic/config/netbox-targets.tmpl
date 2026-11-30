@@ -29,6 +29,14 @@ keeps the last target list. An empty list would stop every target.
     {{- $port = 9339 -}}
     {{- $extra = `"username": "${FW_USERNAME}", "password": "${FW_PASSWORD}", ` -}}
   {{- end -}}
+  {{- /* NetBox tag mdt-creds-old: a switch or WLC that still has the old login (SWITCH_OLD_*); others use the global SWITCH_* */ -}}
+  {{- if ne $profile "panos" -}}
+    {{- range .tags -}}
+      {{- if eq .slug "mdt-creds-old" -}}
+        {{- $extra = printf `"username": "${SWITCH_OLD_USERNAME}", "password": "${SWITCH_OLD_PASSWORD}", %s` $extra -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
   {{- $site := .site.slug -}}
   {{- if eq $site "nts-innsbruck-lab" -}}{{- $site = "ibk-lab" -}}{{- end -}}
   {{- /* telemetry_site (device text field) overrides the site, e.g. a WLC in Innsbruck serving nk-home */ -}}
