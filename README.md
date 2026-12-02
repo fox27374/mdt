@@ -96,7 +96,8 @@ Subscriptions are grouped by platform:
 IOS-XE switches that are not gnmic targets send the same data by gRPC dial-out to the OTel collector
 (port 57000). Their subscriptions are defined in [gnmic/config/dialout-iosxe.yaml](gnmic/config/dialout-iosxe.yaml)
 and applied over gNMI with `scripts/mdthost 'scripts/dialout-apply [switch ...]'`, which owns subscription
-IDs 57001-57099 on the switch (running config only). **Dial-in and dial-out carry the same subscriptions:**
+IDs 57001-57099 on the switch (running config only). A switch whose gNMI is closed is listed under `cli_switches`
+instead, and `scripts/dialout-apply --cli <name>` prints its CLI to paste on the switch by hand (`grz-labor-sw8` today). **Dial-in and dial-out carry the same subscriptions:**
 a change to an `xe_*` subscription in `mdt.yaml` gets the same change in `dialout-iosxe.yaml` and, for new
 metric names, in `filter/cisco` and `transform/cisco` in `otel.yaml`.
 - **Cisco NX-OS switches** (`nx_*`) — interface stats/info, CPU load, memory, CDP (device, remote port, platform, address),
@@ -192,12 +193,13 @@ Behaviour:
 ## Sites
 
 The stack monitors several unrelated networks, called **sites**. Every metric carries a `site` label (a `site` dimension in
-Splunk), and the Splunk dashboards filter by it through the **Site** dropdown. Today there is one site, `ibk-lab`.
+Splunk), and the Splunk dashboards filter by it through the **Site** dropdown. Today there are two sites: `ibk-lab`, and `grz-labor` (the test switch GRZ-LABOR-SW8).
 
 - **Dial-in targets** (gnmic): set `site` in the target's `event-tags` in [config/mdt.yaml](gnmic/config/mdt.yaml), next to `mgmt_ip`.
   Every target has `site: "ibk-lab"`. With the [NetBox target source](#netbox-target-source-optional), the site comes from the NetBox site instead.
 - **Dial-out switches** (OTel yang_grpc): set `site` on every datapoint in `transform/cisco` in [config/otel.yaml](gnmic/config/otel.yaml),
   matched on the switch name. The switches are listed in [config/dialout-iosxe.yaml](gnmic/config/dialout-iosxe.yaml): keep the two in step.
+  The switch sends its hostname in upper case, so `transform/cisco` maps `GRZ-LABOR-SW8` (`node_id`) to `grz-labor-sw8`.
 - **Syslog** has no site. The syslog panels are not filtered by site.
 - Data sent before the tag was added has no `site` and does not show under any site. There is no backfill, so charts start at the deploy.
 

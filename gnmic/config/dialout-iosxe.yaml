@@ -8,11 +8,16 @@ receiver:
   address: 172.24.89.69
   port: 57000
 
-switches:  # name: address (gNMI, insecure, port 57400). Also in otel.yaml transform/cisco (mgmt_ip, site): keep in step.
+switches:  # name: address (gNMI, insecure, port 57400). Also in otel.yaml transform/cisco (mgmt_ip, site), and cli_switches: keep in step.
   ibk-lab-sw11: 172.24.80.243
   ibk-lab-sw12: 172.24.80.242
   ibk-lab-sw13: 172.24.80.241
   ibk-lab-seminar: 172.24.80.238  # WS-C3850-24P, 16.12
+
+# Dial-out switches with gNMI closed: configured by hand from `scripts/dialout-apply --cli <name>` (prints the CLI).
+# Not in switches, so a plain dialout-apply run never tries them.
+cli_switches:  # name: address
+  grz-labor-sw8: 172.20.80.8  # C9200CX-12P-2X2G, IOS-XE 17.x
 
 subscriptions:
   - {id: 57001, gnmic: xe_cpu_stats, period: 60, xpath: /process-cpu-ios-xe-oper:cpu-usage/cpu-utilization/one-minute}
