@@ -5,6 +5,8 @@
 #   printf 'write memory\nexit\n' | scripts/swcli <switch ip>
 #
 # Run on the container host:  scripts/mdthost 'scripts/dialout-apply [switch ...]'   (default: all switches)
+# For a switch with gNMI closed (cli_switches in dialout-iosxe.yaml), print its CLI instead and configure it by hand:
+#   scripts/dialout-apply --cli grz-labor-sw8
 import json, re, subprocess, sys, yaml
 
 cfg = yaml.safe_load(open("gnmic/config/dialout-iosxe.yaml"))
@@ -18,6 +20,20 @@ def gnmic(addr, *args):
     if r.returncode and not (args[0] == "get" and "code = NotFound" in r.stderr + r.stdout):  # no subscriptions yet
         sys.exit(f"{addr}: gnmic {args[0]} failed:\n{r.stderr or r.stdout}")
     return r.stdout
+
+
+if sys.argv[1:2] == ["--cli"]:  # CLI for a switch configured by hand; no gnmic, no podman
+    name = sys.argv[2] if len(sys.argv) == 3 else sys.exit("usage: scripts/dialout-apply --cli NAME")
+    addr = cfg["switches"].get(name) or cfg.get("cli_switches", {}).get(name) or sys.exit(f"{name}: not in dialout-iosxe.yaml")
+    rcv = cfg["receiver"]
+    out = ["netconf-yang", "!"]
+    for s in cfg["subscriptions"]:
+        out += [f"telemetry ietf subscription {s['id']}", " encoding encode-kvgpb", f" filter xpath {s['xpath']}",
+                f" source-address {addr}", " stream yang-push", f" update-policy periodic {s['period'] * 100}",
+                f" receiver ip address {rcv['address']} {rcv['port']} protocol grpc-tcp", "!"]
+    out += ["logging origin-id hostname", "logging trap informational", f"logging host {rcv['address']} transport udp port 514"]
+    print("\n".join(out))
+    sys.exit(0)
 
 
 for name, addr in cfg["switches"].items():
