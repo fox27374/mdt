@@ -46,6 +46,7 @@ DEV_LIST = ("| mstats count(_value) WHERE `mdt_metrics_index` site=\"$site$\" me
 # extracted_source, so "(no device)" is the day's total minus the devices'. Syslog: exact bytes by host.
 # shortcut: metrics bytes are estimated by datapoint share, upgrade when license_usage gives bytes per device for the metrics index.
 # license_usage squashes h when there are too many distinct hosts: those syslog bytes fall into an empty h and show as "(no device)".
+LIC_REPORT = "mdt_license_by_device"  # scheduled report that caches LIC_DEV hourly (written to savedsearches.conf below)
 LIC_DEV = (f"index=_internal source=*license_usage.log type=Usage {LIC_METRICS} "
            "| bin _time span=1d | stats sum(b) as lic by _time idx "
            "| append [| mstats count(_value) as n WHERE `mdt_metrics_index` metric_name=* span=1d BY extracted_source site | rename extracted_source as device] "
@@ -57,8 +58,7 @@ LIC_DEV = (f"index=_internal source=*license_usage.log type=Usage {LIC_METRICS} 
            "| bin _time span=1d | fillnull h value=\"(no device)\" | stats sum(b) as bytes by _time idx h "
            "| rename h as device | eval kind=\"syslog\"] "
            "| eventstats values(site) as site by device "
-           "| where \"$site$\"=\"*\" OR (site=\"$site$\" AND device!=\"(no device)\") "
-           "| fields _time device kind idx bytes")
+           "| fields _time device kind idx bytes site")
 
 # Per-minute license volume of the two indexes, from the license log (type=Usage carries bytes per index).
 USAGE = f"index=_internal source=*license_usage.log type=Usage {LIC}"
@@ -81,7 +81,8 @@ bases = {
     "ds_lic_chart": f"{USAGE} | bin _time span=1d | stats sum(b) as bytes by _time idx "
                     "| eval MB=round(bytes / 1048576, 1) | xyseries _time idx MB | fillnull value=0",
     "ds_dev_list": DEV_LIST,
-    "ds_lic_dev": LIC_DEV,
+    # Scheduled report (savedsearches.conf), refreshed hourly: the panels are empty until its first run.
+    "ds_lic_dev": f"| loadjob savedsearch=\"nobody:mdt_infra_monitoring:{LIC_REPORT}\"",
     "ds_ingest": "| mstats count(_value) as n WHERE `mdt_metrics_index` site=\"$site$\" metric_name=* BY metric_name span=5m "
                  f"| eval pipe={PIPE} | stats sum(n) as n by _time pipe "
                  "| where _time + 300 <= now() | eval rate=round(n / 300, 1) | xyseries _time pipe rate | fillnull value=0",
@@ -98,9 +99,9 @@ chains = {  # name: (base, post-process)
                          "Status=if(isnotnull(seen) AND seen >= now() - 600, \"OK\", \"silent\") "
                          "| eval ord=if(Status=\"silent\", 0, 1) | sort 0 ord device | fields - ord "
                          "| rename device as Device | table Device Pipeline \"Last data\" \"Metrics/s\" Subscriptions Status"),
-    "ds_lic_dev_chart": ("ds_lic_dev", '| where "$device$"="*" OR device="$device$" | stats sum(bytes) as bytes by _time idx '
+    "ds_lic_dev_chart": ("ds_lic_dev", '| where ("$site$"="*" OR (site="$site$" AND device!="(no device)")) AND ("$device$"="*" OR device="$device$") | stats sum(bytes) as bytes by _time idx '
                          '| eval MB=round(bytes / 1048576, 1) | xyseries _time idx MB | fillnull value=0'),
-    "ds_lic_dev_table": ("ds_lic_dev", '| where "$device$"="*" OR device="$device$" | eval m=if(kind="metrics", bytes, 0), s=if(kind="syslog", bytes, 0) '
+    "ds_lic_dev_table": ("ds_lic_dev", '| where ("$site$"="*" OR (site="$site$" AND device!="(no device)")) AND ("$device$"="*" OR device="$device$") | eval m=if(kind="metrics", bytes, 0), s=if(kind="syslog", bytes, 0) '
                          '| stats sum(m) as m sum(s) as s by device | eval total=m + s | sort 0 -total '
                          '| eval Device=device, "Metrics MB/day"=round(m / 30 / 1048576, 1), "Syslog MB/day"=round(s / 30 / 1048576, 1), '
                          '"Total MB/day"=round(total / 30 / 1048576, 1) | table Device "Metrics MB/day" "Syslog MB/day" "Total MB/day"'),
@@ -112,12 +113,14 @@ DAYS30 = {"earliest": "-29d@d", "latest": "now"}
 PICKER = {"earliest": "$global_time.earliest$", "latest": "$global_time.latest$"}
 WINDOW = {"ds_tile_metrics": LAST15, "ds_devices": LAST15, "ds_subs": LAST15, "ds_lic_today": {"earliest": "@d", "latest": "now"},
           "ds_lic_table": DAYS30, "ds_lic_chart": DAYS30,
-          "ds_dev_list": DAYS30, "ds_lic_dev": DAYS30, "ds_ingest": PICKER, "ds_storage": PICKER}
+          "ds_dev_list": DAYS30, "ds_ingest": PICKER, "ds_storage": PICKER}  # ds_lic_dev: loadjob ignores time, no window
 SLOW = {"ds_lic_today", "ds_lic_table", "ds_lic_chart", "ds_dev_list", "ds_lic_dev", "ds_storage"}  # license and REST data change slowly: refresh every 5 min
 
 dataSources = {}
 for k, q in bases.items():
-    opts = {"query": q, "queryParameters": WINDOW[k]}
+    opts = {"query": q}
+    if k in WINDOW:
+        opts["queryParameters"] = WINDOW[k]
     if k in SLOW:
         opts.update({"refresh": "5m", "refreshType": "delay"})
     dataSources[k] = {"type": "ds.search", "name": k[3:], "options": opts}
@@ -152,9 +155,9 @@ viz = {
     "viz_lic_chart": chart("splunk.column", "License volume per day by index, last 30 days (MB)", "ds_lic_chart",
                            stackMode="stacked", legendDisplay="bottom"),
     "viz_lic_table": chart("splunk.table", "License usage by index (MB); 30-day average over 30 calendar days", "ds_lic_table", count=10),
-    "viz_dev_chart": chart("splunk.column", "License volume per day by index for $device$, last 30 days (MB; metrics estimated by datapoint share)",
+    "viz_dev_chart": chart("splunk.column", "License volume per day by index for $device$, last 30 days (MB; metrics estimated, updated hourly)",
                            "ds_lic_dev_chart", stackMode="stacked", legendDisplay="bottom"),
-    "viz_dev_table": chart("splunk.table", "License volume per device, 30-day average per day (MB; metrics estimated)", "ds_lic_dev_table", count=10),
+    "viz_dev_table": chart("splunk.table", "License volume per device, 30-day average per day (MB; metrics estimated, updated hourly)", "ds_lic_dev_table", count=10),
     "viz_storage": chart("splunk.table", "Index storage", "ds_storage", count=10),
 }
 
@@ -204,3 +207,17 @@ xml = ('<dashboard version="2" theme="dark">\n    <label>Telemetry Ingest</label
        '    <description>Metrics per second by pipeline, sending and silent devices, gnmic subscriptions, licence use and index storage</description>\n'
        '    <definition><![CDATA[\n' + json.dumps(definition, indent=1) + '\n    ]]></definition>\n</dashboard>\n')
 open(sys.argv[1] if len(sys.argv) > 1 else OUT, "w").write(xml)
+
+# Scheduled report behind ds_lic_dev: LIC_DEV with no tokens, hourly, cached 2 h for the dashboard's loadjob.
+SAVED = os.path.join(sys.path[0], "..", "mdt_infra_monitoring", "default", "savedsearches.conf")
+open(SAVED, "w").write(
+    "# Written by splunk/tools/gen_telemetry_ingest.py. Do not edit by hand: change the generator and run it.\n"
+    f"[{LIC_REPORT}]\n"
+    "description = Licence bytes per device and day, 30 days. Feeds the per-device panels of Telemetry Ingest.\n"
+    f"search = {LIC_DEV}\n"
+    "dispatch.earliest_time = -29d@d\n"
+    "dispatch.latest_time = now\n"
+    "enableSched = 1\n"
+    "cron_schedule = 7 * * * *\n"
+    "dispatch.ttl = 7200\n"
+    "is_visible = false\n")

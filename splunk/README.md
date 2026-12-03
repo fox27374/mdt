@@ -75,6 +75,7 @@ Every metric has a `site` dimension (set in `gnmic/config/mdt.yaml` and `gnmic/c
 - Syslog has no site: the syslog panels show the events of the device, whatever its site.
 - Data from before the `site` tag was deployed has no site and shows under no choice. Charts start at the deploy.
 - Telemetry Ingest's licence and index storage panels are per index, not per site. The per-device licence panels (Device dropdown) follow the site; their metrics bytes are estimated: each day's metrics-index licence split by datapoint share. Syslog bytes per device are exact.
+- The per-device licence panels read the hourly scheduled report `mdt_license_by_device` (`default/savedsearches.conf`), so they show data from its last run, not a live search.
 
 ## Data contract
 
