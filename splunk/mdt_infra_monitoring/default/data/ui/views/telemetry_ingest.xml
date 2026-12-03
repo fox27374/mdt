@@ -181,7 +181,7 @@
   },
   "viz_dev_chart": {
    "type": "splunk.column",
-   "title": "License volume per day by index for $device$, last 30 days (MB; metrics estimated by datapoint share)",
+   "title": "License volume per day by index for $device$, last 30 days (MB; metrics estimated, updated hourly)",
    "dataSources": {
     "primary": "ds_lic_dev_chart"
    },
@@ -193,7 +193,7 @@
   },
   "viz_dev_table": {
    "type": "splunk.table",
-   "title": "License volume per device, 30-day average per day (MB; metrics estimated)",
+   "title": "License volume per device, 30-day average per day (MB; metrics estimated, updated hourly)",
    "dataSources": {
     "primary": "ds_lic_dev_table"
    },
@@ -304,11 +304,7 @@
    "type": "ds.search",
    "name": "lic_dev",
    "options": {
-    "query": "index=_internal source=*license_usage.log type=Usage [| rest splunk_server=local /servicesNS/-/mdt_infra_monitoring/admin/macros count=0 | search title=mdt_metrics_index | rex field=definition \"index=\\\"?(?<idx>[^\\\"\\s)]+)\" | dedup idx | fields idx] | bin _time span=1d | stats sum(b) as lic by _time idx | append [| mstats count(_value) as n WHERE `mdt_metrics_index` metric_name=* span=1d BY extracted_source site | rename extracted_source as device] | append [| mstats count(_value) as all_n WHERE `mdt_metrics_index` metric_name=* span=1d | eval device=\"(no device)\"] | eventstats sum(n) as dev_n max(all_n) as total max(lic) as lic max(idx) as idx by _time | eval n=if(device=\"(no device)\", total - dev_n, n) | where isnotnull(n) | eval kind=\"metrics\", bytes=lic * n / total | append [search index=_internal source=*license_usage.log type=Usage [| rest splunk_server=local /servicesNS/-/mdt_infra_monitoring/admin/macros count=0 | search title=mdt_syslog_index | rex field=definition \"index=\\\"?(?<idx>[^\\\"\\s)]+)\" | dedup idx | fields idx] | bin _time span=1d | fillnull h value=\"(no device)\" | stats sum(b) as bytes by _time idx h | rename h as device | eval kind=\"syslog\"] | eventstats values(site) as site by device | where \"$site$\"=\"*\" OR (site=\"$site$\" AND device!=\"(no device)\") | fields _time device kind idx bytes",
-    "queryParameters": {
-     "earliest": "-29d@d",
-     "latest": "now"
-    },
+    "query": "| loadjob savedsearch=\"nobody:mdt_infra_monitoring:mdt_license_by_device\"",
     "refresh": "5m",
     "refreshType": "delay"
    }
@@ -365,7 +361,7 @@
    "name": "lic_dev_chart",
    "options": {
     "extend": "ds_lic_dev",
-    "query": "| where \"$device$\"=\"*\" OR device=\"$device$\" | stats sum(bytes) as bytes by _time idx | eval MB=round(bytes / 1048576, 1) | xyseries _time idx MB | fillnull value=0"
+    "query": "| where (\"$site$\"=\"*\" OR (site=\"$site$\" AND device!=\"(no device)\")) AND (\"$device$\"=\"*\" OR device=\"$device$\") | stats sum(bytes) as bytes by _time idx | eval MB=round(bytes / 1048576, 1) | xyseries _time idx MB | fillnull value=0"
    }
   },
   "ds_lic_dev_table": {
@@ -373,7 +369,7 @@
    "name": "lic_dev_table",
    "options": {
     "extend": "ds_lic_dev",
-    "query": "| where \"$device$\"=\"*\" OR device=\"$device$\" | eval m=if(kind=\"metrics\", bytes, 0), s=if(kind=\"syslog\", bytes, 0) | stats sum(m) as m sum(s) as s by device | eval total=m + s | sort 0 -total | eval Device=device, \"Metrics MB/day\"=round(m / 30 / 1048576, 1), \"Syslog MB/day\"=round(s / 30 / 1048576, 1), \"Total MB/day\"=round(total / 30 / 1048576, 1) | table Device \"Metrics MB/day\" \"Syslog MB/day\" \"Total MB/day\""
+    "query": "| where (\"$site$\"=\"*\" OR (site=\"$site$\" AND device!=\"(no device)\")) AND (\"$device$\"=\"*\" OR device=\"$device$\") | eval m=if(kind=\"metrics\", bytes, 0), s=if(kind=\"syslog\", bytes, 0) | stats sum(m) as m sum(s) as s by device | eval total=m + s | sort 0 -total | eval Device=device, \"Metrics MB/day\"=round(m / 30 / 1048576, 1), \"Syslog MB/day\"=round(s / 30 / 1048576, 1), \"Total MB/day\"=round(total / 30 / 1048576, 1) | table Device \"Metrics MB/day\" \"Syslog MB/day\" \"Total MB/day\""
    }
   },
   "ds_lic_mb": {
