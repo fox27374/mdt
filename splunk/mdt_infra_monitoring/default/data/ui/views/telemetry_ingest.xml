@@ -22,6 +22,22 @@
     "value": ">primary | seriesByName(\"value\") | renameSeries(\"value\")"
    }
   },
+  "input_device": {
+   "type": "input.dropdown",
+   "title": "Device",
+   "dataSources": {
+    "primary": "ds_dev_list"
+   },
+   "options": {
+    "token": "device",
+    "defaultValue": "*",
+    "items": ">frame(label, value) | objects()"
+   },
+   "context": {
+    "label": ">primary | seriesByName(\"label\") | renameSeries(\"label\")",
+    "value": ">primary | seriesByName(\"value\") | renameSeries(\"value\")"
+   }
+  },
   "input_time": {
    "type": "input.timerange",
    "title": "Time range",
@@ -163,6 +179,29 @@
    },
    "showProgressBar": true
   },
+  "viz_dev_chart": {
+   "type": "splunk.column",
+   "title": "License volume per day by index for $device$, last 30 days (MB; metrics estimated by datapoint share)",
+   "dataSources": {
+    "primary": "ds_lic_dev_chart"
+   },
+   "options": {
+    "stackMode": "stacked",
+    "legendDisplay": "bottom"
+   },
+   "showProgressBar": true
+  },
+  "viz_dev_table": {
+   "type": "splunk.table",
+   "title": "License volume per device, 30-day average per day (MB; metrics estimated)",
+   "dataSources": {
+    "primary": "ds_lic_dev_table"
+   },
+   "options": {
+    "count": 10
+   },
+   "showProgressBar": true
+  },
   "viz_storage": {
    "type": "splunk.table",
    "title": "Index storage",
@@ -248,6 +287,32 @@
     "refreshType": "delay"
    }
   },
+  "ds_dev_list": {
+   "type": "ds.search",
+   "name": "dev_list",
+   "options": {
+    "query": "| mstats count(_value) WHERE `mdt_metrics_index` site=\"$site$\" metric_name=* BY extracted_source | where isnotnull(extracted_source) | rename extracted_source as label | eval value=label | sort 0 label | fields label value | append [| makeresults | eval label=\"All devices\", value=\"*\"] | fields label value",
+    "queryParameters": {
+     "earliest": "-29d@d",
+     "latest": "now"
+    },
+    "refresh": "5m",
+    "refreshType": "delay"
+   }
+  },
+  "ds_lic_dev": {
+   "type": "ds.search",
+   "name": "lic_dev",
+   "options": {
+    "query": "index=_internal source=*license_usage.log type=Usage [| rest splunk_server=local /servicesNS/-/mdt_infra_monitoring/admin/macros count=0 | search title=mdt_metrics_index | rex field=definition \"index=\\\"?(?<idx>[^\\\"\\s)]+)\" | dedup idx | fields idx] | bin _time span=1d | stats sum(b) as lic by _time idx | append [| mstats count(_value) as n WHERE `mdt_metrics_index` metric_name=* span=1d BY extracted_source site | rename extracted_source as device] | append [| mstats count(_value) as all_n WHERE `mdt_metrics_index` metric_name=* span=1d | eval device=\"(no device)\"] | eventstats sum(n) as dev_n max(all_n) as total max(lic) as lic max(idx) as idx by _time | eval n=if(device=\"(no device)\", total - dev_n, n) | where isnotnull(n) | eval kind=\"metrics\", bytes=lic * n / total | append [search index=_internal source=*license_usage.log type=Usage [| rest splunk_server=local /servicesNS/-/mdt_infra_monitoring/admin/macros count=0 | search title=mdt_syslog_index | rex field=definition \"index=\\\"?(?<idx>[^\\\"\\s)]+)\" | dedup idx | fields idx] | bin _time span=1d | fillnull h value=\"(no device)\" | stats sum(b) as bytes by _time idx h | rename h as device | eval kind=\"syslog\"] | eventstats values(site) as site by device | where \"$site$\"=\"*\" OR (site=\"$site$\" AND device!=\"(no device)\") | fields _time device kind idx bytes",
+    "queryParameters": {
+     "earliest": "-29d@d",
+     "latest": "now"
+    },
+    "refresh": "5m",
+    "refreshType": "delay"
+   }
+  },
   "ds_ingest": {
    "type": "ds.search",
    "name": "ingest",
@@ -295,6 +360,22 @@
     "query": "| eval \"Metrics/s\"=round(coalesce(n, 0) / 900, 1), \"Last data\"=if(isnull(seen), \"\", strftime(seen, \"%Y-%m-%d %H:%M:%S\")), Subscriptions=if(Pipeline=\"OTel dial-out\", \"dial-out\", tostring(coalesce(subs, 0))), Status=if(isnotnull(seen) AND seen >= now() - 600, \"OK\", \"silent\") | eval ord=if(Status=\"silent\", 0, 1) | sort 0 ord device | fields - ord | rename device as Device | table Device Pipeline \"Last data\" \"Metrics/s\" Subscriptions Status"
    }
   },
+  "ds_lic_dev_chart": {
+   "type": "ds.chain",
+   "name": "lic_dev_chart",
+   "options": {
+    "extend": "ds_lic_dev",
+    "query": "| where \"$device$\"=\"*\" OR device=\"$device$\" | stats sum(bytes) as bytes by _time idx | eval MB=round(bytes / 1048576, 1) | xyseries _time idx MB | fillnull value=0"
+   }
+  },
+  "ds_lic_dev_table": {
+   "type": "ds.chain",
+   "name": "lic_dev_table",
+   "options": {
+    "extend": "ds_lic_dev",
+    "query": "| where \"$device$\"=\"*\" OR device=\"$device$\" | eval m=if(kind=\"metrics\", bytes, 0), s=if(kind=\"syslog\", bytes, 0) | stats sum(m) as m sum(s) as s by device | eval total=m + s | sort 0 -total | eval Device=device, \"Metrics MB/day\"=round(m / 30 / 1048576, 1), \"Syslog MB/day\"=round(s / 30 / 1048576, 1), \"Total MB/day\"=round(total / 30 / 1048576, 1) | table Device \"Metrics MB/day\" \"Syslog MB/day\" \"Total MB/day\""
+   }
+  },
   "ds_lic_mb": {
    "type": "ds.chain",
    "name": "lic_mb",
@@ -308,14 +389,15 @@
   "type": "grid",
   "globalInputs": [
    "input_time",
-   "input_site"
+   "input_site",
+   "input_device"
   ],
   "layoutDefinitions": {
    "layout_1": {
     "type": "grid",
     "options": {
      "width": 1440,
-     "height": 1440
+     "height": 1780
     },
     "structure": [
      {
@@ -399,11 +481,31 @@
       }
      },
      {
-      "item": "viz_storage",
+      "item": "viz_dev_chart",
       "type": "block",
       "position": {
        "x": 0,
        "y": 1220,
+       "w": 720,
+       "h": 340
+      }
+     },
+     {
+      "item": "viz_dev_table",
+      "type": "block",
+      "position": {
+       "x": 720,
+       "y": 1220,
+       "w": 720,
+       "h": 340
+      }
+     },
+     {
+      "item": "viz_storage",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 1560,
        "w": 1440,
        "h": 220
       }

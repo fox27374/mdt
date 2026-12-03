@@ -10,11 +10,13 @@ PIPE = ('case(match(metric_name, "^mdt_xe_"), "gnmic IOS-XE", match(metric_name,
         'match(metric_name, "^cisco[.]"), "OTel dial-out", match(metric_name, "^(system[.]|up$|scrape_)"), "Collector host", true(), "Other")')
 # The app's index names, read from the mdt_metrics_index / mdt_syslog_index macros (local overrides included):
 # a subsearch that returns (<field>=<metrics index> OR <field>=<syslog index>).
-def indexes(field):
+def indexes(field, macro_filter="title=mdt_metrics_index OR title=mdt_syslog_index"):
     return ('[| rest splunk_server=local /servicesNS/-/mdt_infra_monitoring/admin/macros count=0 '
-            '| search title=mdt_metrics_index OR title=mdt_syslog_index '
+            f'| search {macro_filter} '
             f'| rex field=definition "index=\\"?(?<{field}>[^\\"\\s)]+)" | dedup {field} | fields {field}]')
 LIC = indexes("idx")
+LIC_METRICS = indexes("idx", "title=mdt_metrics_index")
+LIC_SYSLOG = indexes("idx", "title=mdt_syslog_index")
 POOL = ('| appendcols [| rest /services/licenser/pools splunk_server=local | search title=auto_generated_pool_enterprise '
         '| eval pool_bytes=tonumber(effective_quota) | fields pool_bytes]')
 # Devices: data points and last time over the last 15 minutes, distinct gnmic subscriptions, and every device seen in the last 7 days
@@ -34,6 +36,29 @@ DEVICES = (
     "| stats sum(n) as n max(seen) as seen max(subs) as subs values(pipe) as pipe by device "
     "| eval Pipeline=case(match(mvjoin(pipe, \",\"), \"gnmic\"), \"gnmic\", match(mvjoin(pipe, \",\"), \"OTel\"), \"OTel dial-out\", true(), \"Other\")"
 )
+
+# Devices of the selected site over the last 30 days (metrics only: syslog has no site). Feeds the Device dropdown.
+DEV_LIST = ("| mstats count(_value) WHERE `mdt_metrics_index` site=\"$site$\" metric_name=* BY extracted_source "
+            "| where isnotnull(extracted_source) | rename extracted_source as label | eval value=label | sort 0 label | fields label value "
+            "| append [| makeresults | eval label=\"All devices\", value=\"*\"] | fields label value")
+# License bytes per device per day. Metrics: the day's real metrics-index bytes x the device's share of the day's datapoints
+# (all datapoints, before the site filter, so the days add up to the licence). mstats BY drops datapoints without
+# extracted_source, so "(no device)" is the day's total minus the devices'. Syslog: exact bytes by host.
+# shortcut: metrics bytes are estimated by datapoint share, upgrade when license_usage gives bytes per device for the metrics index.
+# license_usage squashes h when there are too many distinct hosts: those syslog bytes fall into an empty h and show as "(no device)".
+LIC_DEV = (f"index=_internal source=*license_usage.log type=Usage {LIC_METRICS} "
+           "| bin _time span=1d | stats sum(b) as lic by _time idx "
+           "| append [| mstats count(_value) as n WHERE `mdt_metrics_index` metric_name=* span=1d BY extracted_source site | rename extracted_source as device] "
+           "| append [| mstats count(_value) as all_n WHERE `mdt_metrics_index` metric_name=* span=1d | eval device=\"(no device)\"] "
+           "| eventstats sum(n) as dev_n max(all_n) as total max(lic) as lic max(idx) as idx by _time "
+           "| eval n=if(device=\"(no device)\", total - dev_n, n) "
+           "| where isnotnull(n) | eval kind=\"metrics\", bytes=lic * n / total "
+           f"| append [search index=_internal source=*license_usage.log type=Usage {LIC_SYSLOG} "
+           "| bin _time span=1d | fillnull h value=\"(no device)\" | stats sum(b) as bytes by _time idx h "
+           "| rename h as device | eval kind=\"syslog\"] "
+           "| eventstats values(site) as site by device "
+           "| where \"$site$\"=\"*\" OR (site=\"$site$\" AND device!=\"(no device)\") "
+           "| fields _time device kind idx bytes")
 
 # Per-minute license volume of the two indexes, from the license log (type=Usage carries bytes per index).
 USAGE = f"index=_internal source=*license_usage.log type=Usage {LIC}"
@@ -55,6 +80,8 @@ bases = {
                      "| table Index \"Today (MB)\" \"Yesterday (MB)\" \"30-day average (MB/day)\" \"% of pool (today)\""),
     "ds_lic_chart": f"{USAGE} | bin _time span=1d | stats sum(b) as bytes by _time idx "
                     "| eval MB=round(bytes / 1048576, 1) | xyseries _time idx MB | fillnull value=0",
+    "ds_dev_list": DEV_LIST,
+    "ds_lic_dev": LIC_DEV,
     "ds_ingest": "| mstats count(_value) as n WHERE `mdt_metrics_index` site=\"$site$\" metric_name=* BY metric_name span=5m "
                  f"| eval pipe={PIPE} | stats sum(n) as n by _time pipe "
                  "| where _time + 300 <= now() | eval rate=round(n / 300, 1) | xyseries _time pipe rate | fillnull value=0",
@@ -71,6 +98,12 @@ chains = {  # name: (base, post-process)
                          "Status=if(isnotnull(seen) AND seen >= now() - 600, \"OK\", \"silent\") "
                          "| eval ord=if(Status=\"silent\", 0, 1) | sort 0 ord device | fields - ord "
                          "| rename device as Device | table Device Pipeline \"Last data\" \"Metrics/s\" Subscriptions Status"),
+    "ds_lic_dev_chart": ("ds_lic_dev", '| where "$device$"="*" OR device="$device$" | stats sum(bytes) as bytes by _time idx '
+                         '| eval MB=round(bytes / 1048576, 1) | xyseries _time idx MB | fillnull value=0'),
+    "ds_lic_dev_table": ("ds_lic_dev", '| where "$device$"="*" OR device="$device$" | eval m=if(kind="metrics", bytes, 0), s=if(kind="syslog", bytes, 0) '
+                         '| stats sum(m) as m sum(s) as s by device | eval total=m + s | sort 0 -total '
+                         '| eval Device=device, "Metrics MB/day"=round(m / 30 / 1048576, 1), "Syslog MB/day"=round(s / 30 / 1048576, 1), '
+                         '"Total MB/day"=round(total / 30 / 1048576, 1) | table Device "Metrics MB/day" "Syslog MB/day" "Total MB/day"'),
     "ds_lic_mb": ("ds_lic_today", "| eval mb=round(bytes / 1048576, 0) | fields mb"),
 }
 # Fixed windows per search: tiles and devices use the last 15 minutes, licence views the last 30 days, the rest the picker.
@@ -78,8 +111,9 @@ LAST15 = {"earliest": "-15m", "latest": "now"}
 DAYS30 = {"earliest": "-29d@d", "latest": "now"}
 PICKER = {"earliest": "$global_time.earliest$", "latest": "$global_time.latest$"}
 WINDOW = {"ds_tile_metrics": LAST15, "ds_devices": LAST15, "ds_subs": LAST15, "ds_lic_today": {"earliest": "@d", "latest": "now"},
-          "ds_lic_table": DAYS30, "ds_lic_chart": DAYS30, "ds_ingest": PICKER, "ds_storage": PICKER}
-SLOW = {"ds_lic_today", "ds_lic_table", "ds_lic_chart", "ds_storage"}  # license and REST data change slowly: refresh every 5 min
+          "ds_lic_table": DAYS30, "ds_lic_chart": DAYS30,
+          "ds_dev_list": DAYS30, "ds_lic_dev": DAYS30, "ds_ingest": PICKER, "ds_storage": PICKER}
+SLOW = {"ds_lic_today", "ds_lic_table", "ds_lic_chart", "ds_dev_list", "ds_lic_dev", "ds_storage"}  # license and REST data change slowly: refresh every 5 min
 
 dataSources = {}
 for k, q in bases.items():
@@ -118,6 +152,9 @@ viz = {
     "viz_lic_chart": chart("splunk.column", "License volume per day by index, last 30 days (MB)", "ds_lic_chart",
                            stackMode="stacked", legendDisplay="bottom"),
     "viz_lic_table": chart("splunk.table", "License usage by index (MB); 30-day average over 30 calendar days", "ds_lic_table", count=10),
+    "viz_dev_chart": chart("splunk.column", "License volume per day by index for $device$, last 30 days (MB; metrics estimated by datapoint share)",
+                           "ds_lic_dev_chart", stackMode="stacked", legendDisplay="bottom"),
+    "viz_dev_table": chart("splunk.table", "License volume per device, 30-day average per day (MB; metrics estimated)", "ds_lic_dev_table", count=10),
     "viz_storage": chart("splunk.table", "Index storage", "ds_storage", count=10),
 }
 
@@ -126,6 +163,10 @@ inputs = {
                    "options": {"token": "site", "defaultValue": "ibk-lab", "items": ">frame(label, value) | objects()"},
                    "context": {"label": ">primary | seriesByName(\"label\") | renameSeries(\"label\")",
                                "value": ">primary | seriesByName(\"value\") | renameSeries(\"value\")"}},
+    "input_device": {"type": "input.dropdown", "title": "Device", "dataSources": {"primary": "ds_dev_list"},
+                     "options": {"token": "device", "defaultValue": "*", "items": ">frame(label, value) | objects()"},
+                     "context": {"label": ">primary | seriesByName(\"label\") | renameSeries(\"label\")",
+                                 "value": ">primary | seriesByName(\"value\") | renameSeries(\"value\")"}},
     "input_time": {"type": "input.timerange", "title": "Time range",
                    "options": {"token": "global_time", "defaultValue": "-24h@h,now"}},
 }
@@ -136,12 +177,13 @@ rows = [  # (item, x, y, w, h)
     ("viz_ingest", 0, 110, 1440, 340),
     ("viz_devices", 0, 450, 1440, 430),
     ("viz_lic_chart", 0, 880, 720, 340), ("viz_lic_table", 720, 880, 720, 340),
-    ("viz_storage", 0, 1220, 1440, 220),
+    ("viz_dev_chart", 0, 1220, 720, 340), ("viz_dev_table", 720, 1220, 720, 340),
+    ("viz_storage", 0, 1560, 1440, 220),
 ]
 layout = {
     "type": "grid",
-    "globalInputs": ["input_time", "input_site"],
-    "layoutDefinitions": {"layout_1": {"type": "grid", "options": {"width": 1440, "height": 1440},
+    "globalInputs": ["input_time", "input_site", "input_device"],
+    "layoutDefinitions": {"layout_1": {"type": "grid", "options": {"width": 1440, "height": 1780},
         "structure": [{"item": i, "type": "block", "position": {"x": x, "y": y, "w": w, "h": h}} for i, x, y, w, h in rows]}},
     "tabs": {"items": [{"label": "Telemetry", "layoutId": "layout_1"}]},
 }
