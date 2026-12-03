@@ -52,7 +52,7 @@
     <query>| `mdt_switch_health($site$)`</query>
     <earliest>-15m</earliest>
     <latest>now</latest>
-    <refresh>1m</refresh>
+    <refresh>10m</refresh>
     <refreshType>delay</refreshType>
     <done>
       <set token="sh_sid">$job.sid$</set>
@@ -84,7 +84,7 @@
 | append [| `mdt_firewall_health($site$)` | eval color=case(health=="Critical", "#dc4e41", health=="Warning", "#f8be34", health=="OK", "#53a051", true(), "#3c444d"), type="customimage", customurl="/static/app/mdt_infra_monitoring/icons/firewall-".case(health=="Critical", "critical", health=="Warning", "warning", health=="OK", "ok", true(), "nodata").".svg", from=node | fields from color type customurl]</query>
     <earliest>-15m</earliest>
     <latest>now</latest>
-    <refresh>1m</refresh>
+    <refresh>10m</refresh>
     <refreshType>delay</refreshType>
     <done>
       <set token="topo_sid">$job.sid$</set>
@@ -132,10 +132,16 @@
         <option name="network-diagram-viz.network-diagram-viz.drilldownClick">single</option>
         <option name="network-diagram-viz.network-diagram-viz.enablePhysics">false</option>
         <option name="network-diagram-viz.network-diagram-viz.hierarchy">false</option>
+        <option name="network-diagram-viz.network-diagram-viz.hierarchyDirection">Top-Down</option>
+        <option name="network-diagram-viz.network-diagram-viz.hierarchySortMethod">directed</option>
+        <option name="network-diagram-viz.network-diagram-viz.levelSeparation">150</option>
         <option name="network-diagram-viz.network-diagram-viz.linkTextLocation">bottom</option>
         <option name="network-diagram-viz.network-diagram-viz.linkTextSize">small</option>
         <option name="network-diagram-viz.network-diagram-viz.missingImageURL">/static/app/network-diagram-viz/customimages/404.gif</option>
+        <option name="network-diagram-viz.network-diagram-viz.nodeSpacing">100</option>
         <option name="network-diagram-viz.network-diagram-viz.nodeTextSize">small</option>
+        <option name="network-diagram-viz.network-diagram-viz.physicsModel">forceAtlas2Based</option>
+        <option name="network-diagram-viz.network-diagram-viz.shakeTowards">roots</option>
         <option name="network-diagram-viz.network-diagram-viz.smoothEdgeType">cubicbezier</option>
         <option name="network-diagram-viz.network-diagram-viz.smoothEdges">true</option>
         <option name="network-diagram-viz.network-diagram-viz.tokenNode">nd_node_token</option>
@@ -231,7 +237,7 @@
 | stats latest(c) as clients</query>
           <earliest>-15m</earliest>
           <latest>now</latest>
-          <refresh>1m</refresh>
+          <refresh>10m</refresh>
           <refreshType>delay</refreshType>
         </search>
         <option name="drilldown">all</option>
@@ -251,7 +257,7 @@
 | fields aps</query>
           <earliest>-15m</earliest>
           <latest>now</latest>
-          <refresh>1m</refresh>
+          <refresh>10m</refresh>
           <refreshType>delay</refreshType>
         </search>
         <option name="drilldown">all</option>
@@ -270,7 +276,7 @@
 | eval cpu=round(cpu, 0)</query>
           <earliest>-15m</earliest>
           <latest>now</latest>
-          <refresh>1m</refresh>
+          <refresh>10m</refresh>
           <refreshType>delay</refreshType>
         </search>
         <option name="drilldown">all</option>
@@ -295,7 +301,7 @@
 | eval mem=round(mem, 1)</query>
           <earliest>-15m</earliest>
           <latest>now</latest>
-          <refresh>1m</refresh>
+          <refresh>10m</refresh>
           <refreshType>delay</refreshType>
         </search>
         <option name="drilldown">all</option>
@@ -323,7 +329,7 @@
 | table AP Health State Clients "Channel busy (worst radio)" "Interference % (worst radio)" "Radios down" WLC</query>
           <earliest>-15m</earliest>
           <latest>now</latest>
-          <refresh>1m</refresh>
+          <refresh>10m</refresh>
           <refreshType>delay</refreshType>
         </search>
         <option name="count">50</option>
