@@ -101,12 +101,7 @@ func TestNetBoxTemplateTargets(t *testing.T) {
 		t.Errorf("iosxe target must not carry tls-ca")
 	}
 
-	// Tag mdt-creds-old: per-target SWITCH_OLD_* login; untagged switches use the global login (no username field).
-	for _, name := range []string{"ibk-lab-border01", "ibk-lab-ewlc01"} {
-		if tgt := targets[name]; tgt["username"] != "${SWITCH_OLD_USERNAME}" || tgt["password"] != "${SWITCH_OLD_PASSWORD}" {
-			t.Errorf("%s: old credentials expected, got %v / %v", name, tgt["username"], tgt["password"])
-		}
-	}
+	// Switches use the global login (no per-target username field).
 	if _, ok := targets["ibk-lab-sw98"]["username"]; ok {
 		t.Errorf("untagged switch must not carry a username")
 	}
