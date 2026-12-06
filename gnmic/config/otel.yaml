@@ -206,7 +206,7 @@ processors:
 exporters:
   splunk_hec/syslog:
     token: "${env:SPLUNK_HEC_TOKEN}"
-    endpoint: "https://172.24.89.194:8088/services/collector"
+    endpoint: "${env:SPLUNK_HEC_ENDPOINT:-https://172.24.89.194:8088/services/collector}"
     tls:
       insecure_skip_verify: true
     source: "otel:syslog"
@@ -220,7 +220,7 @@ exporters:
 
   splunk_hec/splunkfree:
     token: "${env:SPLUNK_HEC_TOKEN}"
-    endpoint: "https://172.24.89.194:8088/services/collector"
+    endpoint: "${env:SPLUNK_HEC_ENDPOINT:-https://172.24.89.194:8088/services/collector}"
     tls:
       insecure_skip_verify: true
     source: "otel"
