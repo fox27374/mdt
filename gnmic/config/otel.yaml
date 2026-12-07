@@ -47,7 +47,7 @@ receivers:
   #   NX-OS:  <189>NTSNXSW01: 2026 Oct 24 10:31:40 CEST: %ETHPORT-5-IF_UP: Interface loopback999 is up
   #   RFC 5424 (Palo Alto firewalls): <134>1 2026-12-07T09:28:55+01:00 Lab-IBK-PA560-1.ntslab.loc - - - - 1,2026/12/07 ...,DECRYPTION,...
   # Severity comes from the priority (<189> = facility 23, severity 5). Lines without a message type
-  # (hwidb noise) keep their text after the host as message.
+  # keep their text after the host as message.
   # RFC 5424: host from HOSTNAME ("-" = none), message is MSG; message_type is the 4th CSV field (PAN-OS log type) when it is upper case.
   # The Cisco parser below fails on these lines (send_quiet), which keeps what this one parsed.
   udp_log/syslog:
@@ -73,13 +73,6 @@ receivers:
 
 processors:
   batch:
-
-  # Same filter as the old Cribl syslog pipeline: certificate and hwidb noise.
-  filter/syslog:
-    error_mode: ignore
-    logs:
-      log_record:
-        - 'IsMatch(log.body, "(?i)hwidb|enrollment|crl")'
 
   # The event Splunk gets, as Cribl sent it: {"message", "severity", "message_type"}, host = switch name (lowercase,
   # NX-OS sends it in capitals). Receive time, as the switch clocks differ.
@@ -255,6 +248,6 @@ service:
       exporters: [splunk_hec/splunkfree, prometheus/devices]
     logs/syslog:
       receivers: [udp_log/syslog]
-      processors: [filter/syslog, transform/syslog, batch]
+      processors: [transform/syslog, batch]
       exporters: [splunk_hec/syslog]
   extensions: [health_check, pprof, zpages]
