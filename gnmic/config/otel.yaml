@@ -45,11 +45,18 @@ receivers:
   # Switch syslog, UDP 514 on the host (compose maps it to 9514). Formats:
   #   IOS-XE: <189>6744: ibk-lab-sw98: %SYS-5-CONFIG_I: Configured from console by ...
   #   NX-OS:  <189>NTSNXSW01: 2026 Oct 24 10:31:40 CEST: %ETHPORT-5-IF_UP: Interface loopback999 is up
+  #   RFC 5424 (Palo Alto firewalls): <134>1 2026-12-07T09:28:55+01:00 Lab-IBK-PA560-1.ntslab.loc - - - - 1,2026/12/07 ...,DECRYPTION,...
   # Severity comes from the priority (<189> = facility 23, severity 5). Lines without a message type
   # (hwidb noise) keep their text after the host as message.
+  # RFC 5424: host from HOSTNAME ("-" = none), message is MSG; message_type is the 4th CSV field (PAN-OS log type) when it is upper case.
+  # The Cisco parser below fails on these lines (send_quiet), which keeps what this one parsed.
   udp_log/syslog:
     listen_address: 0.0.0.0:9514
     operators:
+      - type: regex_parser
+        if: 'body matches "^<\\d+>1 "'
+        regex: '^<(?P<pri>\d+)>1 \S+ (?:-|(?P<host>\S+)) \S+ \S+ \S+ (?:-|(?:\[(?:[^\]\\]|\\.)*\])+) ?(?P<message>(?:[^,]*,[^,]*,[^,]*,(?P<message_type>[A-Z_]+),)?.*?)\s*$'
+        on_error: send_quiet
       - type: regex_parser
         regex: '^<(?P<pri>\d+)>(?:\d+:\s*)?(?P<host>[^:\s]+):\s(?:.*?%(?P<message_type>[A-Za-z0-9_]+-\d-[A-Za-z0-9_]+):\s*)?(?P<message>.*?)\s*$'
         on_error: send_quiet
