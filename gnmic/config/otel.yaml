@@ -75,8 +75,8 @@ receivers:
 processors:
   batch:
 
-  # The event Splunk gets, as Cribl sent it: {"message", "severity", "message_type"}, host = switch name (lowercase,
-  # NX-OS sends it in capitals). Receive time, as the switch clocks differ. host.name is a log attribute, not the
+  # The event Splunk gets, as Cribl sent it: {"message", "severity", "message_type"}, host = switch or firewall name
+  # (lowercase, NX-OS sends it in capitals). Receive time, as the switch clocks differ. host.name is a log attribute, not the
   # resource: a batch shares one resource, so a resource host would be the last record's host for the whole batch.
   # Palo Alto (RFC 5424 with a PAN-OS type; Cisco types contain dashes): sourcetype pan:firewall, index pan_logs,
   # body = the CSV only, time = the firewall's generated time (Europe/Vienna). Receive time when that is missing or invalid.
