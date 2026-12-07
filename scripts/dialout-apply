@@ -57,7 +57,8 @@ for name, addr in cfg["switches"].items():
         args += ["--replace-path", f"{SUB}[subscription-id={s['id']}]", "--replace-value", json.dumps(value)]
     # 16.12 leaf-list (17.x: no-vrf-ordered); VRF name-servers are left alone. Syslog default transport is udp 514.
     # A list value is rejected on a leaf-list replace: delete, then one update per server (deletes run first).
-    args += ["--delete", f"{NATIVE}/ip/name-server/no-vrf"]
+    if gnmic(addr, "get", "--path", f"{NATIVE}/ip/name-server/no-vrf").strip():  # deleting an absent list is NotFound
+        args += ["--delete", f"{NATIVE}/ip/name-server/no-vrf"]
     for ns in cfg["dns"]:
         args += ["--update-path", f"{NATIVE}/ip/name-server/no-vrf", "--update-value", json.dumps(ns)]
     args += ["--update-path", f"{NATIVE}/logging/host/ipv4-host-list[ipv4-host={rcv_ip}]",
