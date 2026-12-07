@@ -4,9 +4,11 @@
 # Period is in seconds. One xpath per subscription (IOS-XE allows only one), so a subscription can
 # cover more leaves than its gnmic counterpart; otel.yaml filter/cisco keeps only the ones used.
 
-receiver:
-  address: 172.24.89.69
+receiver:  # also the syslog host. A name is resolved when dialout-apply runs (16.12 takes only an IP): re-run it if the IP changes.
+  address: grpc.ntslab.loc
   port: 57000
+
+dns: [10.62.0.10, 10.62.0.11]  # ip name-server (global, no VRF): replaces the switch's list
 
 switches:  # name: address (gNMI, insecure, port 57400). Also in otel.yaml transform/cisco (mgmt_ip, site), and cli_switches: keep in step.
   ibk-lab-sw11: 172.24.80.243

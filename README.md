@@ -93,8 +93,8 @@ Subscriptions are grouped by platform:
   port-channel of each member port (`ethernet/state/aggregate-id`) and the switchport VLANs of port-channels
   (`aggregation/switched-vlan`: interface mode, access VLAN, restricted trunk VLANs; empty trunk list = all VLANs).
 
-IOS-XE switches that are not gnmic targets send the same data by gRPC dial-out to the OTel collector
-(port 57000). Their subscriptions are defined in [gnmic/config/dialout-iosxe.yaml](gnmic/config/dialout-iosxe.yaml)
+IOS-XE switches that are not gnmic targets send the same data by gRPC dial-out to `grpc.ntslab.loc:57000`
+(`receiver` in dialout-iosxe.yaml, also their syslog host; resolved to an IP at apply time). Their subscriptions are defined in [gnmic/config/dialout-iosxe.yaml](gnmic/config/dialout-iosxe.yaml)
 and applied over gNMI with `scripts/mdthost 'scripts/dialout-apply [switch ...]'`, which owns subscription
 IDs 57001-57099 on the switch (running config only). A switch whose gNMI is closed is listed under `cli_switches`
 instead, and `scripts/dialout-apply --cli <name>` prints its CLI to paste on the switch by hand (`grz-labor-sw8` today). **Dial-in and dial-out carry the same subscriptions:**

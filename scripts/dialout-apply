@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 # Applies gnmic/config/dialout-iosxe.yaml to the dial-out switches over gNMI (gnmic in the gnmic-1 container,
 # switch credentials from its environment). Replaces the listed subscriptions and deletes any other one in
-# 57001-57099; other subscriptions (Catalyst Center 500-8882) are left alone. Running config only; save it with
+# 57001-57099; other subscriptions (Catalyst Center 500-8882) are left alone. Also sets the global ip name-server list
+# (dns) and adds the receiver as syslog host; an old syslog host is not removed. Running config only; save it with
 #   printf 'write memory\nexit\n' | scripts/swcli <switch ip>
 #
 # Run on the container host:  scripts/mdthost 'scripts/dialout-apply [switch ...]'   (default: all switches)
 # For a switch with gNMI closed (cli_switches in dialout-iosxe.yaml), print its CLI instead and configure it by hand:
 #   scripts/dialout-apply --cli grz-labor-sw8
-import json, re, subprocess, sys, yaml
+import json, re, socket, subprocess, sys, yaml
 
 cfg = yaml.safe_load(open("gnmic/config/dialout-iosxe.yaml"))
 SUB = "rfc7951:/Cisco-IOS-XE-mdt-cfg:mdt-config-data/mdt-subscription"
+NATIVE = "rfc7951:/Cisco-IOS-XE-native:native"
+rcv = cfg["receiver"]
+rcv_ip = socket.gethostbyname(rcv["address"])
 
 
 def gnmic(addr, *args):
@@ -25,13 +29,12 @@ def gnmic(addr, *args):
 if sys.argv[1:2] == ["--cli"]:  # CLI for a switch configured by hand; no gnmic, no podman
     name = sys.argv[2] if len(sys.argv) == 3 else sys.exit("usage: scripts/dialout-apply --cli NAME")
     addr = cfg["switches"].get(name) or cfg.get("cli_switches", {}).get(name) or sys.exit(f"{name}: not in dialout-iosxe.yaml")
-    rcv = cfg["receiver"]
-    out = ["netconf-yang", "!"]
+    out = ["netconf-yang", f"ip name-server {' '.join(cfg['dns'])}", "!"]
     for s in cfg["subscriptions"]:
         out += [f"telemetry ietf subscription {s['id']}", " encoding encode-kvgpb", f" filter xpath {s['xpath']}",
                 f" source-address {addr}", " stream yang-push", f" update-policy periodic {s['period'] * 100}",
-                f" receiver ip address {rcv['address']} {rcv['port']} protocol grpc-tcp", "!"]
-    out += ["logging origin-id hostname", "logging trap informational", f"logging host {rcv['address']} transport udp port 514"]
+                f" receiver ip address {rcv_ip} {rcv['port']} protocol grpc-tcp", "!"]
+    out += ["logging origin-id hostname", "logging trap informational", f"logging host {rcv_ip} transport udp port 514"]
     print("\n".join(out))
     sys.exit(0)
 
@@ -49,8 +52,15 @@ for name, addr in cfg["switches"].items():
                  "base": {"stream": "yang-push", "encoding": "encode-kvgpb", "source-address": addr,
                           "period": s["period"] * 100,  # centiseconds
                           "xpath": s["xpath"]},
-                 "mdt-receivers": [{"address": cfg["receiver"]["address"], "port": cfg["receiver"]["port"],
+                 "mdt-receivers": [{"address": rcv_ip, "port": rcv["port"],
                                     "protocol": "grpc-tcp"}]}
         args += ["--replace-path", f"{SUB}[subscription-id={s['id']}]", "--replace-value", json.dumps(value)]
+    # 16.12 leaf-list (17.x: no-vrf-ordered); VRF name-servers are left alone. Syslog default transport is udp 514.
+    # A list value is rejected on a leaf-list replace: delete, then one update per server (deletes run first).
+    args += ["--delete", f"{NATIVE}/ip/name-server/no-vrf"]
+    for ns in cfg["dns"]:
+        args += ["--update-path", f"{NATIVE}/ip/name-server/no-vrf", "--update-value", json.dumps(ns)]
+    args += ["--update-path", f"{NATIVE}/logging/host/ipv4-host-list[ipv4-host={rcv_ip}]",
+             "--update-value", json.dumps({"ipv4-host": rcv_ip})]
     gnmic(addr, *args)
     print(f"{name} ({addr}): {len(wanted)} subscriptions set")
