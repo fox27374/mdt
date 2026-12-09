@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Tests for the k8s tree: generated files current, configs parse, overlays render.
+# SKIP_KUBECTL=1 skips the render step (for machines without kubectl).
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+python3 "$here/generate" --check
+
+single="$here/overlays/single/files/mdt.yaml"
+if grep -Eq '^clustering:|^api' "$single" || grep -Eq '^  nats:|^[ ]+- nats$' "$single"; then
+  echo "check: single mdt.yaml still has clustering or a nats output" >&2
+  exit 1
+fi
+
+if python3 -c 'import yaml' 2>/dev/null; then
+  python3 - "$here" <<'PYEOF'
+import glob, os, sys, yaml
+here = sys.argv[1]
+paths = glob.glob(os.path.join(here, "overlays/*/files/mdt.yaml")) + \
+    glob.glob(os.path.join(here, "overlays/*/files/output.yaml")) + \
+    [os.path.join(here, "components/otel/files/config.yaml")]
+for p in sorted(paths):
+    with open(p) as f:
+        yaml.safe_load(f)
+    print("parsed " + os.path.relpath(p, here))
+PYEOF
+else
+  echo "check: python3 yaml not installed, config parse skipped"
+fi
+
+if [[ "${SKIP_KUBECTL:-0}" == 1 ]]; then
+  echo "check: SKIP_KUBECTL=1, kustomize render skipped"
+  exit 0
+fi
+command -v kubectl >/dev/null || { echo "check: kubectl not found (SKIP_KUBECTL=1 skips the render)" >&2; exit 2; }
+for variant in cluster single; do
+  kubectl kustomize "$here/overlays/$variant" > "$tmp/$variant.yaml"
+  echo "rendered overlays/$variant"
+done
+# Cluster gnmic: StatefulSet with two replicas (a kind line starts each document).
+awk '/^---$/{s=0} /^kind: StatefulSet$/{s=1} s && /^  replicas: 2$/{ok=1} END{exit !ok}' "$tmp/cluster.yaml" \
+  || { echo "check: cluster overlay has no StatefulSet with replicas 2" >&2; exit 1; }
+echo "check: ok"

@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gnmic
+spec:
+  clusterIP: None
+  # Peers resolve gnmic-N.gnmic as soon as the pod exists, before it is Ready: gnmic binds its API to that name at start.
+  publishNotReadyAddresses: true
+  selector:
+    app: gnmic
+  ports:
+    - name: api
+      port: 8800
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: gnmic
+spec:
+  serviceName: gnmic
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gnmic
+  template:
+    metadata:
+      labels:
+        app: gnmic
+    spec:
+      affinity:
+        podAntiAffinity:
+          # Soft: spread over nodes when there are several, still run both pods on one node.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: gnmic
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: gnmic
+          image: ghcr.io/openconfig/gnmic:0.46.0
+          # Same as compose `command`: the image entrypoint is gnmic.
+          args: ["subscribe", "--config", "/app/config/mdt.yaml"]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: GNMIC_INSTANCE_NAME
+              value: "$(POD_NAME)"
+            # mdt.yaml api: "${GNMIC_CLUSTERING_SERVICE_NAME}:8800" is the address peers dial. The bare pod name does not
+            # resolve; the headless service name does. gnmic 0.46 has no clustering.service-name key, so only mdt.yaml reads this.
+            - name: GNMIC_CLUSTERING_SERVICE_NAME
+              value: "$(POD_NAME).gnmic"
+          envFrom:
+            - secretRef:
+                name: gnmic-env
+          ports:
+            - name: api
+              containerPort: 8800
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+      volumes:
+        - name: config
+          configMap:
+            name: gnmic-config

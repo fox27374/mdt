@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+spec:
+  replicas: 1
+  # Recreate: hostPort 57000 and 514 can only be bound by one pod at a time.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: otel-collector
+  template:
+    metadata:
+      labels:
+        app: otel-collector
+    spec:
+      containers:
+        - name: otel-collector
+          image: docker.io/otel/opentelemetry-collector-contrib:0.154.0
+          args: ["--config=/etc/otelcol-contrib/config.yaml"]
+          envFrom:
+            - secretRef:
+                name: otel-env
+          ports:
+            # Switches dial out to 57000/tcp and send syslog to 514/udp on the node running this pod.
+            - name: dialout
+              containerPort: 57000
+              hostPort: 57000
+              protocol: TCP
+            - name: syslog
+              containerPort: 9514
+              hostPort: 514
+              protocol: UDP
+            - name: metrics
+              containerPort: 9464
+              protocol: TCP
+            - name: health
+              containerPort: 13133
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol-contrib
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: otel-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+spec:
+  selector:
+    app: otel-collector
+  ports:
+    - name: metrics
+      port: 9464
+      targetPort: metrics
+    - name: health
+      port: 13133
+      targetPort: health
