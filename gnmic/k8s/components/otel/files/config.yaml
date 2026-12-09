@@ -50,13 +50,14 @@ receivers:
   # Severity comes from the priority (<189> = facility 23, severity 5). Lines without a message type
   # keep their text after the host as message.
   # RFC 5424: host from HOSTNAME ("-" = none), message is MSG; message_type is the 4th CSV field (PAN-OS log type) when it is upper case.
+  # PAN-OS: the 7th CSV field (generated time, firewall local time) is generated_time, the event time (transform/syslog).
   # The Cisco parser below fails on these lines (send_quiet), which keeps what this one parsed.
   udp_log/syslog:
     listen_address: 0.0.0.0:9514
     operators:
       - type: regex_parser
         if: 'body matches "^<\\d+>1 "'
-        regex: '^<(?P<pri>\d+)>1 \S+ (?:-|(?P<host>\S+)) \S+ \S+ \S+ (?:-|(?:\[(?:[^\]\\]|\\.)*\])+) ?(?P<message>(?:[^,]*,[^,]*,[^,]*,(?P<message_type>[A-Z_]+),)?.*?)\s*$'
+        regex: '^<(?P<pri>\d+)>1 \S+ (?:-|(?P<host>\S+)) \S+ \S+ \S+ (?:-|(?:\[(?:[^\]\\]|\\.)*\])+) ?(?P<message>(?:[^,]*,[^,]*,[^,]*,(?P<message_type>[A-Z_]+),(?:[^,]*,[^,]*,(?P<generated_time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}),)?)?.*?)\s*$'
         on_error: send_quiet
       - type: regex_parser
         regex: '^<(?P<pri>\d+)>(?:\d+:\s*)?(?P<host>[^:\s]+):\s(?:.*?%(?P<message_type>[A-Za-z0-9_]+-\d-[A-Za-z0-9_]+):\s*)?(?P<message>.*?)\s*$'
@@ -66,17 +67,20 @@ receivers:
 processors:
   batch:
 
-  # The event Splunk gets, as Cribl sent it: {"message", "severity", "message_type"}, host = switch name (lowercase,
-  # NX-OS sends it in capitals). Receive time, as the switch clocks differ.
+  # The event Splunk gets, as Cribl sent it: {"message", "severity", "message_type"}, host = switch or firewall name
+  # (lowercase, NX-OS sends it in capitals). Receive time, as the switch clocks differ. host.name is a log attribute, not the
+  # resource: a batch shares one resource, so a resource host would be the last record's host for the whole batch.
+  # Palo Alto (RFC 5424 with a PAN-OS type; Cisco types contain dashes): sourcetype pan:firewall, index pan_logs,
+  # body = the CSV only, time = the firewall's generated time (Europe/Vienna). Receive time when that is missing or invalid.
   transform/syslog:
     error_mode: ignore
     log_statements:
       - context: log
         statements:
           - set(log.attributes["message"], log.body) where log.attributes["message"] == nil
-          - set(resource.attributes["host.name"], ConvertCase(log.attributes["host"], "lower")) where log.attributes["host"] != nil
+          - set(log.attributes["host.name"], ConvertCase(log.attributes["host"], "lower")) where log.attributes["host"] != nil
           # GRZ-LABOR-SW8 logs with a suffixed origin (grz-labor-sw8-memory-leak-monitoring): same name as its metrics (transform/cisco).
-          - set(resource.attributes["host.name"], "grz-labor-sw8") where IsMatch(resource.attributes["host.name"], "^grz-labor-sw8")
+          - set(log.attributes["host.name"], "grz-labor-sw8") where IsMatch(log.attributes["host.name"], "^grz-labor-sw8")
           - set(log.attributes["sev"], Int(log.attributes["pri"]) - (Int(log.attributes["pri"]) / 8) * 8) where log.attributes["pri"] != nil
           - set(log.attributes["severity"], "emergency") where log.attributes["sev"] == 0
           - set(log.attributes["severity"], "alert") where log.attributes["sev"] == 1
@@ -86,10 +90,15 @@ processors:
           - set(log.attributes["severity"], "notice") where log.attributes["sev"] == 5
           - set(log.attributes["severity"], "info") where log.attributes["sev"] == 6
           - set(log.attributes["severity"], "debug") where log.attributes["sev"] == 7
-          - keep_keys(log.attributes, ["message", "severity", "message_type"])
-          - set(log.body, log.attributes)
-          - delete_matching_keys(log.attributes, ".*")
           - set(log.time, log.observed_time)
+          - set(log.time, Time(log.attributes["generated_time"], "%Y/%m/%d %H:%M:%S", "Europe/Vienna"))
+          - set(log.attributes["com.splunk.sourcetype"], "pan:firewall") where IsMatch(log.attributes["message_type"], "^[A-Z_]+$")
+          - set(log.attributes["com.splunk.index"], "pan_logs") where IsMatch(log.attributes["message_type"], "^[A-Z_]+$")
+          - keep_keys(log.attributes, ["message", "severity", "message_type", "host.name", "com.splunk.sourcetype", "com.splunk.index"])
+          - set(log.body, log.attributes)
+          - keep_keys(log.body, ["message", "severity", "message_type"])
+          - set(log.body, log.attributes["message"]) where log.attributes["com.splunk.index"] == "pan_logs"
+          - delete_matching_keys(log.attributes, "^(message|severity|message_type)$")
 
   # The yang_grpc receiver names a leaf by its path below the subscription xpath, so interface counters from the
   # whole-interface subscription (57003, dialout-iosxe.yaml) arrive as cisco.statistics.in-octets; drop that level
