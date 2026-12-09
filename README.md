@@ -5,7 +5,7 @@ Collects streaming telemetry from network switches and firewalls over **gNMI dia
 and an **OpenTelemetry collector**, and stores it in **Splunk**.
 
 The whole stack is built around [gnmic](https://gnmic.openconfig.net/) and runs as a set
-of Podman containers managed with `podman-compose`.
+of Podman containers managed with `podman-compose`. A Kubernetes (kustomize) variant of the same stack is in [gnmic/k8s/](gnmic/k8s/README.md).
 
 ## Architecture
 

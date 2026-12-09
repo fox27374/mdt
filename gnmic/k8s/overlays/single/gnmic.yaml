@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gnmic
+spec:
+  replicas: 1
+  # Recreate: the old pod must release the subscriptions before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gnmic
+  template:
+    metadata:
+      labels:
+        app: gnmic
+    spec:
+      containers:
+        - name: gnmic
+          image: ghcr.io/openconfig/gnmic:0.46.0
+          args: ["subscribe", "--config", "/app/config/mdt.yaml"]
+          envFrom:
+            - secretRef:
+                name: gnmic-env
+          ports:
+            - name: prometheus
+              containerPort: 9273
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+      volumes:
+        - name: config
+          configMap:
+            name: gnmic-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gnmic-output
+spec:
+  selector:
+    app: gnmic
+  ports:
+    - name: prometheus
+      port: 9273
+      targetPort: prometheus
