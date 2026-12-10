@@ -19,7 +19,8 @@ services:
       - ./gnmic_env
     volumes:
       - ./config:/app/config:z
-    command: "subscribe --config /app/config/mdt.yaml"
+    # GNMIC_CONFIG=mdt-file.yaml (shell or gnmic/.env) reads targets from config/targets.yaml instead of NetBox.
+    command: "subscribe --config /app/config/${GNMIC_CONFIG:-mdt.yaml}"
     networks:
       - gnmic-net
     depends_on:

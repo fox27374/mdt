@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+# Targets from files/targets.yaml instead of NetBox. Enable it in an overlay's components: list.
+configMapGenerator:
+  - name: gnmic-config
+    behavior: merge
+    files:
+      - files/targets.yaml
+patches:
+  # Both gnmic workloads (Deployment in single, StatefulSet in cluster). Args: ["subscribe", "--config", <path>].
+  - target:
+      group: apps
+      name: gnmic
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/args/2
+        value: /app/config/mdt-file.yaml

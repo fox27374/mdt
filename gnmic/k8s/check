@@ -14,13 +14,23 @@ if grep -Eq '^clustering:|^api' "$single" || grep -Eq '^  nats:|^[ ]+- nats$' "$
   exit 1
 fi
 
+# File loader variant (components/targets-file): the derived mdt-file.yaml has the file loader and no NetBox.
+for f in "$here/overlays/cluster/files/mdt-file.yaml" "$here/overlays/single/files/mdt-file.yaml" "$here/../config/mdt-file.yaml"; do
+  grep -Eq '^  type: file$' "$f" || { echo "check: ${f#"$here"/} has no file loader" >&2; exit 1; }
+  if grep -qi netbox "$f"; then echo "check: ${f#"$here"/} still mentions NetBox" >&2; exit 1; fi
+done
+
 if python3 -c 'import yaml' 2>/dev/null; then
   python3 - "$here" <<'PYEOF'
 import glob, os, sys, yaml
 here = sys.argv[1]
 paths = glob.glob(os.path.join(here, "overlays/*/files/mdt.yaml")) + \
+    glob.glob(os.path.join(here, "overlays/*/files/mdt-file.yaml")) + \
     glob.glob(os.path.join(here, "overlays/*/files/output.yaml")) + \
-    [os.path.join(here, "components/otel/files/config.yaml")]
+    [os.path.join(here, "components/otel/files/config.yaml"),
+     os.path.join(here, "components/targets-file/files/targets.yaml"),
+     os.path.join(here, "../config/mdt-file.yaml"),
+     os.path.join(here, "../config/targets.yaml")]
 for p in sorted(paths):
     with open(p) as f:
         yaml.safe_load(f)
@@ -42,4 +52,19 @@ done
 # Cluster gnmic: StatefulSet with two replicas (a kind line starts each document).
 awk '/^---$/{s=0} /^kind: StatefulSet$/{s=1} s && /^  replicas: 2$/{ok=1} END{exit !ok}' "$tmp/cluster.yaml" \
   || { echo "check: cluster overlay has no StatefulSet with replicas 2" >&2; exit 1; }
+
+# Targets-file variant: copy the tree, uncomment the component line in each overlay, render. A temp
+# kustomization that lists the overlay as a resource cannot merge the component's ConfigMap, so the copy is rendered.
+cp -R "$here" "$tmp/k8s"
+for variant in cluster single; do
+  k="$tmp/k8s/overlays/$variant/kustomization.yaml"
+  sed 's|^  # - \.\./\.\./components/targets-file$|  - ../../components/targets-file|' "$k" > "$k.new" && mv "$k.new" "$k"
+  grep -Fqx '  - ../../components/targets-file' "$k" || { echo "check: $variant overlay has no commented targets-file line" >&2; exit 1; }
+  kubectl kustomize "$tmp/k8s/overlays/$variant" > "$tmp/$variant-targets.yaml"
+  r="$tmp/$variant-targets.yaml"
+  grep -Eq '^ +- /app/config/mdt-file\.yaml$' "$r" || { echo "check: $variant gnmic args do not load mdt-file.yaml" >&2; exit 1; }
+  if grep -Eq '^ +- /app/config/mdt\.yaml$' "$r"; then echo "check: $variant gnmic args still load mdt.yaml" >&2; exit 1; fi
+  grep -Eq '^  targets\.yaml: ' "$r" || { echo "check: $variant ConfigMap has no targets.yaml key" >&2; exit 1; }
+  echo "rendered overlays/$variant with targets-file"
+done
 echo "check: ok"
