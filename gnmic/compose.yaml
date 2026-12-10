@@ -7,7 +7,11 @@ services:
     ports:
       - 8500:8500
       - 8600:8600/udp
-    command: agent -server -ui -node=server-1 -bootstrap-expect=1 -client=0.0.0.0
+    # Service definitions = gnmic targets (config/consul/targets.hcl), read when GNMIC_CONFIG=mdt-consul.yaml.
+    volumes:
+      # Own dir, not /consul/config: the image entrypoint chowns that one and exits on a read-only mount.
+      - ./config/consul:/consul/targets:ro,z
+    command: agent -server -ui -node=server-1 -bootstrap-expect=1 -client=0.0.0.0 -config-dir=/consul/targets
 
   gnmic-1: &gnmic
     image: ghcr.io/openconfig/gnmic:0.46.0
@@ -19,7 +23,7 @@ services:
       - ./gnmic_env
     volumes:
       - ./config:/app/config:z
-    # GNMIC_CONFIG=mdt-file.yaml (shell or gnmic/.env) reads targets from config/targets.yaml instead of NetBox.
+    # GNMIC_CONFIG=mdt-consul.yaml (shell or gnmic/.env) reads targets from consul (config/consul/targets.hcl) instead of NetBox.
     command: "subscribe --config /app/config/${GNMIC_CONFIG:-mdt.yaml}"
     networks:
       - gnmic-net

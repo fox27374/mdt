@@ -101,9 +101,9 @@ func TestNetBoxTemplateTargets(t *testing.T) {
 		t.Errorf("iosxe target must not carry tls-ca")
 	}
 
-	// Switches use the global login (no per-target username field).
-	if _, ok := targets["ibk-lab-sw98"]["username"]; ok {
-		t.Errorf("untagged switch must not carry a username")
+	// Switches carry the SWITCH credential set (the profile default), as ${SWITCH_*} for gnmic to expand.
+	if sw := targets["ibk-lab-sw98"]; sw["username"] != "${SWITCH_USERNAME}" || sw["password"] != "${SWITCH_PASSWORD}" {
+		t.Errorf("switch credentials: %v / %v", sw["username"], sw["password"])
 	}
 }
 

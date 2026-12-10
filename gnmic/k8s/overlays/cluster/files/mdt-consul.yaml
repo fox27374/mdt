@@ -9,13 +9,103 @@ insecure: false
 skip-verify: true
 
 ###################################
+# Clustering
+###################################
+
+api: "${GNMIC_CLUSTERING_SERVICE_NAME}:8800"
+api-server:
+  enable-metrics: true
+clustering:
+  cluster-name: mdt
+  locker:
+    type: consul
+    address: consul:8500
+    tls:
+      skip-verify: true
+
+
+###################################
 # Targets
 ###################################
 
+# Targets from consul (loader: type: consul). One consul service per group in gnmic/config/consul-groups.yaml
+# (profile: port, subscriptions and extra fields; credentials: the group's env set). Device registrations are in
+# gnmic/config/consul/targets.hcl: the service id is the target name, address:port is the gNMI endpoint,
+# meta site and mgmt_ip become the event-tags. Reloaded by `consul reload`, no gnmic restart.
 loader:
-  type: file
-  path: /app/config/targets.yaml
-  interval: 30s
+  type: consul
+  address: consul:8500
+  services:
+    - name: "gnmi-iosxe"
+      config:
+        username: "${SWITCH_USERNAME}"
+        password: "${SWITCH_PASSWORD}"
+        subscriptions:
+          - "xe_if_stats"
+          - "xe_cpu_stats"
+          - "xe_mem_stats"
+          - "xe_poe_stats"
+          - "xe_if_info"
+          - "xe_cdp_info"
+          - "xe_mac_info"
+          - "xe_arp_info"
+          - "xe_lag_info"
+          - "xe_inventory"
+        event-tags:
+          site: "{{ .Meta.site }}"
+          mgmt_ip: "{{ .Meta.mgmt_ip }}"
+    - name: "gnmi-nxos"
+      config:
+        username: "${SWITCH_USERNAME}"
+        password: "${SWITCH_PASSWORD}"
+        "skip-verify": false
+        "tls-ca": "/app/config/ca.pem"
+        subscriptions:
+          - "nx_if_stats"
+          - "nx_if_errors"
+          - "nx_cpu_stats"
+          - "nx_mem_stats"
+          - "nx_if_info"
+          - "nx_cdp_info"
+          - "nx_lldp_info"
+          - "nx_mac_info"
+          - "nx_arp_info"
+          - "nx_lag_info"
+        event-tags:
+          site: "{{ .Meta.site }}"
+          mgmt_ip: "{{ .Meta.mgmt_ip }}"
+    - name: "gnmi-wlc"
+      config:
+        username: "${SWITCH_USERNAME}"
+        password: "${SWITCH_PASSWORD}"
+        subscriptions:
+          - "xe_cpu_stats"
+          - "xe_mem_stats"
+          - "wl_client_stats"
+          - "wl_ap_stats"
+          - "wl_info"
+          - "wl_radio_info"
+          - "wl_client_roam"
+        event-tags:
+          site: "{{ .Meta.site }}"
+          mgmt_ip: "{{ .Meta.mgmt_ip }}"
+    - name: "gnmi-panos"
+      config:
+        username: "${FW_USERNAME}"
+        password: "${FW_PASSWORD}"
+        subscriptions:
+          - "panos_if_stats"
+          - "panos_if_info"
+          - "panos_xml_session"
+          - "panos_xml_dp"
+          - "panos_xml_ha"
+          - "panos_xml_counters"
+          - "panos_xml_env"
+          - "panos_xml_system"
+          - "panos_xml_license"
+        event-tags:
+          site: "{{ .Meta.site }}"
+          mgmt_ip: "{{ .Meta.mgmt_ip }}"
 
 # targets:
 #   # event-tags on every target: site (the Splunk Site dropdown; "ibk-lab" for all targets here) and mgmt_ip, the address
@@ -301,7 +391,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 30s
     outputs:
-      - prometheus
+      - nats
 
   xe_cpu_stats:
     paths:
@@ -310,7 +400,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   xe_mem_stats:
     paths:
@@ -320,7 +410,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   xe_poe_stats:
     paths:
@@ -338,7 +428,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   xe_if_info:
     paths:
@@ -354,7 +444,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   # Leaves: device-name local-intf-name port-id platform-name ip-address. Dial-out 57004 (dialout-iosxe.yaml) reads the
   # whole entry and otel.yaml transform/cisco keeps the same leaves (cisco.device-name_info): change both together.
@@ -370,7 +460,7 @@ subscriptions:
     # Lab value; production can go back to a longer interval.
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   xe_mac_info:
     paths:
@@ -381,7 +471,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   # ARP table (all VRFs), one event per leaf and entry like xe_mac_info: address and vrf are the keys (labels), hardware
   # (MAC) and interface are strings (labels). mode tells the switch's own addresses (interface mode) from learned ones; the
@@ -395,7 +485,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   # Chassis part number per stack member (hw-dev-index = member number). The leaf path gives one event per
   # inventory entry, keyed by device-inventory_hw-type and device-inventory_hw-dev-index; drop-xe-inventory-non-chassis
@@ -407,7 +497,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 3600s
     outputs:
-      - prometheus
+      - nats
 
   # Port-channel membership and switchport VLANs (openconfig), 300 s. aggregate-id on a member port names its port-channel.
   # The VLANs are the port-channel's own switched-vlan. trunk-vlans is only filled for a restricted trunk; empty means all VLANs.
@@ -422,7 +512,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   nx_if_stats:
     paths:
@@ -438,7 +528,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 30s
     outputs:
-      - prometheus
+      - nats
 
   # Transmit side of the error breakdown; the receive side (in-crc-errors, in-oversize-frames, ...)
   # comes with nx_if_stats (openconfig ethernet/state/counters).
@@ -451,7 +541,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   nx_cpu_stats:
     paths:
@@ -462,7 +552,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   nx_mem_stats:
     paths:
@@ -472,7 +562,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   nx_if_info:
     paths:
@@ -489,7 +579,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   # Port-channels (AggrIf-list, DME). The device sends the whole list per sample (AggrIf-list.N/...); nx-normalize-interfaces
   # splits it per port-channel (key id, po103) and each leaf becomes a metric with its value as the label. operMode is the
@@ -508,7 +598,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   nx_cdp_info:
     paths:
@@ -521,7 +611,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   # LLDP neighbours (needs feature lldp). Split per port like nx_cdp_info; neighbours without a host name
   # (bare MAC, server NIC description) are dropped in nx-normalize-interfaces. mdt_cdp merges them with CDP.
@@ -534,7 +624,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   nx_mac_info:
     paths:
@@ -544,7 +634,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   wl_client_stats:
     paths:
@@ -570,7 +660,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   wl_ap_stats:
     paths:
@@ -585,7 +675,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   wl_info:
     paths:
@@ -617,7 +707,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   # AP radios: state, channel, width and transmit power
   wl_radio_info:
@@ -631,7 +721,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   # Association history per client (mm-if-client-history/mobility-history): one entry per association.
   # The list has no key, so the entries are indexed by position; wl-split-roam-history makes one event per entry.
@@ -643,7 +733,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   panos_if_stats:
     paths:
@@ -654,7 +744,7 @@ subscriptions:
     mode: stream
     sample-interval: 30s
     outputs:
-      - prometheus
+      - nats
 
   # Negotiated speed and duplex per port (strings: a value-1 series with the value as label, like nx_if_info port-speed).
   # port-speed is SPEED_UNKNOWN with auto-negotiation on, so the negotiated leaves are the ones that say something.
@@ -671,7 +761,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   # PAN-OS XML API over gNMI. Every pan/xmlapi path needs a cmd key: a keyless subscribe crashed the firewall's gNMI
   # service. Requires the PAN-OS OpenConfig plugin >= 2.1.1. The replies are parsed by the panos-xmlapi processor.
@@ -683,7 +773,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   panos_xml_dp:
     paths:
@@ -693,7 +783,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   panos_xml_ha:
     paths:
@@ -703,7 +793,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 60s
     outputs:
-      - prometheus
+      - nats
 
   panos_xml_counters:
     paths:
@@ -713,7 +803,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   panos_xml_env:
     paths:
@@ -723,7 +813,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
   panos_xml_system:
     paths:
@@ -733,7 +823,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 3600s
     outputs:
-      - prometheus
+      - nats
 
   panos_xml_license:
     paths:
@@ -743,7 +833,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 3600s
     outputs:
-      - prometheus
+      - nats
 
 
 
@@ -761,7 +851,7 @@ subscriptions:
     stream-mode: sample
     sample-interval: 300s
     outputs:
-      - prometheus
+      - nats
 
 processors:
   rename-metrics:
@@ -1024,15 +1114,10 @@ processors:
 ###################################
 
 outputs:
-  prometheus:
-    type: prometheus
-    listen: :9273
-    path: /metrics
-    # Longer than the slowest 5-minute samples, so their series stay on the endpoint between updates.
-    expiration: 330s
-    strings-as-labels: true
-    metric-prefix: "mdt"
-    append-subscription-name: true
+  nats:
+    type: nats
+    address: nats:4222
+    subject: mdt
     event-processors:
       - wl-split-roam-history
       - nx-normalize-interfaces
@@ -1045,3 +1130,4 @@ outputs:
       - trim-xe-inventory
       - panos-xmlapi
       - rename-metrics
+

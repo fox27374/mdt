@@ -28,10 +28,84 @@ clustering:
 # Targets
 ###################################
 
+# Targets from consul (loader: type: consul). One consul service per group in gnmic/config/consul-groups.yaml
+# (profile: port, subscriptions and extra fields; credentials: the group's env set). Device registrations are in
+# gnmic/config/consul/targets.hcl: the service id is the target name, address:port is the gNMI endpoint,
+# meta site and mgmt_ip become the event-tags. Reloaded by `consul reload`, no gnmic restart.
 loader:
-  type: file
-  path: /app/config/targets.yaml
-  interval: 30s
+  type: consul
+  address: consul:8500
+  services:
+    - name: "gnmi-iosxe"
+      config:
+        username: "${SWITCH_USERNAME}"
+        password: "${SWITCH_PASSWORD}"
+        subscriptions:
+          - "xe_if_stats"
+          - "xe_cpu_stats"
+          - "xe_mem_stats"
+          - "xe_poe_stats"
+          - "xe_if_info"
+          - "xe_cdp_info"
+          - "xe_mac_info"
+          - "xe_arp_info"
+          - "xe_lag_info"
+          - "xe_inventory"
+        event-tags:
+          site: "{{ .Meta.site }}"
+          mgmt_ip: "{{ .Meta.mgmt_ip }}"
+    - name: "gnmi-nxos"
+      config:
+        username: "${SWITCH_USERNAME}"
+        password: "${SWITCH_PASSWORD}"
+        "skip-verify": false
+        "tls-ca": "/app/config/ca.pem"
+        subscriptions:
+          - "nx_if_stats"
+          - "nx_if_errors"
+          - "nx_cpu_stats"
+          - "nx_mem_stats"
+          - "nx_if_info"
+          - "nx_cdp_info"
+          - "nx_lldp_info"
+          - "nx_mac_info"
+          - "nx_arp_info"
+          - "nx_lag_info"
+        event-tags:
+          site: "{{ .Meta.site }}"
+          mgmt_ip: "{{ .Meta.mgmt_ip }}"
+    - name: "gnmi-wlc"
+      config:
+        username: "${SWITCH_USERNAME}"
+        password: "${SWITCH_PASSWORD}"
+        subscriptions:
+          - "xe_cpu_stats"
+          - "xe_mem_stats"
+          - "wl_client_stats"
+          - "wl_ap_stats"
+          - "wl_info"
+          - "wl_radio_info"
+          - "wl_client_roam"
+        event-tags:
+          site: "{{ .Meta.site }}"
+          mgmt_ip: "{{ .Meta.mgmt_ip }}"
+    - name: "gnmi-panos"
+      config:
+        username: "${FW_USERNAME}"
+        password: "${FW_PASSWORD}"
+        subscriptions:
+          - "panos_if_stats"
+          - "panos_if_info"
+          - "panos_xml_session"
+          - "panos_xml_dp"
+          - "panos_xml_ha"
+          - "panos_xml_counters"
+          - "panos_xml_env"
+          - "panos_xml_system"
+          - "panos_xml_license"
+        event-tags:
+          site: "{{ .Meta.site }}"
+          mgmt_ip: "{{ .Meta.mgmt_ip }}"
 
 # targets:
 #   # event-tags on every target: site (the Splunk Site dropdown; "ibk-lab" for all targets here) and mgmt_ip, the address
