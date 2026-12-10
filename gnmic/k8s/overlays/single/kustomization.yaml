@@ -8,8 +8,11 @@ configMapGenerator:
   - name: gnmic-config
     files:
       - files/mdt.yaml
+      - files/mdt-file.yaml
       - files/netbox-targets.tmpl
       - files/ca.pem
 components:
   # Remove this line to run without the OpenTelemetry collector.
   - ../../components/otel
+  # Targets from a file instead of NetBox (components/targets-file). Uncomment to enable.
+  # - ../../components/targets-file

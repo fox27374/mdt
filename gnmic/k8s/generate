@@ -7,6 +7,9 @@ variants are generated here and committed.
   python3 gnmic/k8s/generate          write the files
   python3 gnmic/k8s/generate --check  exit 1 when a committed file is stale
 
+Also writes gnmic/config/mdt-file.yaml (compose: mdt.yaml with the file loader, selected by GNMIC_CONFIG)
+and copies gnmic/config/targets.yaml into components/targets-file/files/.
+
 Stdlib only. Every text edit must match the expected number of times, so a change
 to gnmic/config that these edits no longer fit stops the run instead of writing a broken file.
 """
@@ -71,6 +74,16 @@ def single_mdt(text):
     return HEADER.format("mdt.yaml") + new
 
 
+def mdt_file(text):
+    """mdt.yaml with the NetBox loader block (and its comment lines) replaced by the file loader of components/targets-file."""
+    text = sub(text, r"^(?:#[^\n]*\n)*loader:\n(?:[ ]+[^\n]*\n)+",
+               "loader:\n  type: file\n  path: /app/config/targets.yaml\n  interval: 30s\n",
+               "NetBox loader block", 1)
+    if re.search(r"netbox", text, re.I):
+        fail("mdt-file.yaml: NetBox reference left after edit")
+    return text
+
+
 def single_otel(text):
     # Host metrics: the receiver reads the host through a /hostfs mount the k8s overlay does not have.
     text = sub(text, r"^  hostmetrics:\n(?:    [^\n]*\n)+", "", "hostmetrics receiver", 1)
@@ -86,7 +99,11 @@ def outputs():
         "overlays/cluster/files/output.yaml": read("output.yaml", binary=True),
         "overlays/single/files/mdt.yaml": single_mdt(read("mdt.yaml")).encode("utf-8"),
         "components/otel/files/config.yaml": single_otel(read("otel.yaml")).encode("utf-8"),
+        "overlays/single/files/mdt-file.yaml": mdt_file(single_mdt(read("mdt.yaml"))).encode("utf-8"),
+        "components/targets-file/files/targets.yaml": read("targets.yaml", binary=True),
+        "../config/mdt-file.yaml": (HEADER.format("mdt.yaml") + mdt_file(read("mdt.yaml"))).encode("utf-8"),
     }
+    files["overlays/cluster/files/mdt-file.yaml"] = files["../config/mdt-file.yaml"]
     for variant in ("cluster", "single"):
         for name in ("netbox-targets.tmpl", "ca.pem"):
             files["overlays/%s/files/%s" % (variant, name)] = read(name, binary=True)

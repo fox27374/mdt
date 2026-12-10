@@ -1,0 +1,70 @@
+# gnmic file loader targets (loader: type: file in mdt-file.yaml): compose and k8s read this list, reread every 30s.
+# Format: a map keyed by address:port, one entry per device; name, event-tags and subscriptions per device.
+# event-tags site and mgmt_ip are required (Splunk); mgmt_ip repeats the address without the port.
+# No credentials here: the global username/password of mdt.yaml apply. ${VAR} is NOT expanded in this file.
+"172.24.80.240:57400":
+  name: "ibk-lab-sw98"
+  event-tags:
+    site: "ibk-lab"
+    mgmt_ip: "172.24.80.240"
+  subscriptions:
+    - xe_if_stats
+    - xe_cpu_stats
+    - xe_mem_stats
+    - xe_poe_stats
+    - xe_if_info
+    - xe_cdp_info
+    - xe_mac_info
+    - xe_arp_info
+    - xe_lag_info
+    - xe_inventory
+
+"172.24.80.244:57400":
+  name: "ibk-lab-sw99"
+  event-tags:
+    site: "ibk-lab"
+    mgmt_ip: "172.24.80.244"
+  subscriptions:
+    - xe_if_stats
+    - xe_cpu_stats
+    - xe_mem_stats
+    - xe_poe_stats
+    - xe_if_info
+    - xe_cdp_info
+    - xe_mac_info
+    - xe_arp_info
+    - xe_lag_info
+    - xe_inventory
+
+"172.24.80.251:57400":
+  name: "ibk-lab-sw03"
+  event-tags:
+    site: "ibk-lab"
+    mgmt_ip: "172.24.80.251"
+  subscriptions:
+    - xe_if_stats
+    - xe_cpu_stats
+    - xe_mem_stats
+    - xe_poe_stats
+    - xe_if_info
+    - xe_cdp_info
+    - xe_mac_info
+    - xe_arp_info
+    - xe_lag_info
+    - xe_inventory
+
+"172.24.88.156:9339":
+  name: "Lab-IBK-PA560-1"
+  event-tags:
+    site: "ibk-lab"
+    mgmt_ip: "172.24.88.156"
+  subscriptions:
+    - panos_if_stats
+    - panos_if_info
+    - panos_xml_session
+    - panos_xml_dp
+    - panos_xml_ha
+    - panos_xml_counters
+    - panos_xml_env
+    - panos_xml_system
+    - panos_xml_license
