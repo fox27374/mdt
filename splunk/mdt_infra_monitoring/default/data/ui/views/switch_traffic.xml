@@ -1,0 +1,452 @@
+<dashboard version="2" theme="dark">
+    <label>Switch Traffic</label>
+    <description>Interface traffic and errors of one switch: in and out octets, in and out errors</description>
+    <definition><![CDATA[
+{
+ "title": "Switch Traffic",
+ "description": "Interface traffic and errors of one switch from its four counters: in and out octets, in and out errors. Covers gnmic (IOS-XE, NX-OS) and OTel dial-out (IOS-XE) telemetry.",
+ "inputs": {
+  "input_site": {
+   "type": "input.dropdown",
+   "title": "Site",
+   "dataSources": {
+    "primary": "ds_sites"
+   },
+   "options": {
+    "token": "site",
+    "defaultValue": "ibk-lab",
+    "items": ">frame(label, value) | objects()"
+   },
+   "context": {
+    "label": ">primary | seriesByName(\"label\") | renameSeries(\"label\")",
+    "value": ">primary | seriesByName(\"value\") | renameSeries(\"value\")"
+   }
+  },
+  "input_time": {
+   "type": "input.timerange",
+   "title": "Time range",
+   "options": {
+    "token": "global_time",
+    "defaultValue": "-4h@m,now"
+   }
+  },
+  "input_node": {
+   "type": "input.dropdown",
+   "title": "Device",
+   "dataSources": {
+    "primary": "ds_nodes"
+   },
+   "options": {
+    "token": "tk_node",
+    "selectFirstSearchResult": true,
+    "items": ">frame(label, value) | objects()"
+   },
+   "context": {
+    "label": ">primary | seriesByName(\"node\") | renameSeries(\"label\")",
+    "value": ">primary | seriesByName(\"node\") | renameSeries(\"value\")"
+   }
+  }
+ },
+ "defaults": {
+  "dataSources": {
+   "ds.search": {
+    "options": {
+     "queryParameters": {
+      "earliest": "$global_time.earliest$",
+      "latest": "$global_time.latest$"
+     },
+     "refresh": "90s",
+     "refreshType": "delay"
+    }
+   }
+  }
+ },
+ "visualizations": {
+  "viz_nodata": {
+   "type": "splunk.table",
+   "dataSources": {
+    "primary": "ds_nodata"
+   },
+   "options": {},
+   "containerOptions": {
+    "visibility": {
+     "hideWhenNoData": true
+    }
+   }
+  },
+  "viz_reporting": {
+   "type": "splunk.singlevalue",
+   "title": "Interfaces reporting (last complete 5 min)",
+   "dataSources": {
+    "primary": "ds_reporting"
+   },
+   "options": {
+    "sparklineValues": "> primary | seriesByName(\"Interfaces\")",
+    "majorValue": "> sparklineValues | lastPoint()",
+    "sparklineDisplay": "below",
+    "trendDisplay": "off",
+    "majorColor": "#708794",
+    "sparklineStrokeColor": "#708794",
+    "majorFontSize": 44,
+    "showSparklineAreaGraph": true,
+    "showSparklineTooltip": true
+   }
+  },
+  "viz_in": {
+   "type": "splunk.singlevalue",
+   "title": "Current in (last complete 5 min)",
+   "dataSources": {
+    "primary": "ds_throughput"
+   },
+   "options": {
+    "sparklineValues": "> primary | seriesByName(\"In (Mb/s)\")",
+    "majorValue": "> sparklineValues | lastPoint()",
+    "sparklineDisplay": "below",
+    "trendDisplay": "off",
+    "majorColor": "#708794",
+    "sparklineStrokeColor": "#708794",
+    "majorFontSize": 44,
+    "showSparklineAreaGraph": true,
+    "showSparklineTooltip": true,
+    "unit": "Mb/s",
+    "unitPosition": "after"
+   }
+  },
+  "viz_out": {
+   "type": "splunk.singlevalue",
+   "title": "Current out (last complete 5 min)",
+   "dataSources": {
+    "primary": "ds_throughput"
+   },
+   "options": {
+    "sparklineValues": "> primary | seriesByName(\"Out (Mb/s)\")",
+    "majorValue": "> sparklineValues | lastPoint()",
+    "sparklineDisplay": "below",
+    "trendDisplay": "off",
+    "majorColor": "#708794",
+    "sparklineStrokeColor": "#708794",
+    "majorFontSize": 44,
+    "showSparklineAreaGraph": true,
+    "showSparklineTooltip": true,
+    "unit": "Mb/s",
+    "unitPosition": "after"
+   }
+  },
+  "viz_errors": {
+   "type": "splunk.singlevalue",
+   "title": "Errors in range (in + out)",
+   "dataSources": {
+    "primary": "ds_err_tile"
+   },
+   "options": {
+    "sparklineValues": "> primary | seriesByName(\"errors\")",
+    "majorValue": "> primary | seriesByName(\"total\") | lastPoint()",
+    "sparklineDisplay": "below",
+    "trendDisplay": "off",
+    "majorColor": "#708794",
+    "sparklineStrokeColor": "#708794",
+    "majorFontSize": 44,
+    "showSparklineAreaGraph": true,
+    "showSparklineTooltip": true
+   }
+  },
+  "viz_throughput": {
+   "type": "splunk.line",
+   "title": "Throughput, sum of all ports (5 min average)",
+   "dataSources": {
+    "primary": "ds_throughput"
+   },
+   "options": {},
+   "showProgressBar": true
+  },
+  "viz_error_chart": {
+   "type": "splunk.column",
+   "title": "Errors per 5 min (all ports)",
+   "dataSources": {
+    "primary": "ds_errors"
+   },
+   "options": {
+    "stackMode": "stacked"
+   },
+   "showProgressBar": true
+  },
+  "viz_top_peak": {
+   "type": "splunk.bar",
+   "title": "Top 5 interfaces by peak traffic (Mb/s, in or out); click to open",
+   "dataSources": {
+    "primary": "ds_top_peak"
+   },
+   "options": {
+    "legendDisplay": "off"
+   },
+   "showProgressBar": true,
+   "eventHandlers": [
+    {
+     "type": "drilldown.customUrl",
+     "options": {
+      "url": "/app/mdt_infra_monitoring/interface_details?form.tk_node=$tk_node$&form.tk_interface=$row.interface.value$&form.global_time.earliest=$global_time.earliest$&form.global_time.latest=$global_time.latest$&form.site=$site$",
+      "newTab": false
+     }
+    }
+   ]
+  },
+  "viz_top_errors": {
+   "type": "splunk.bar",
+   "title": "Top 5 interfaces with errors; click to open",
+   "dataSources": {
+    "primary": "ds_top_errors"
+   },
+   "options": {
+    "stackMode": "stacked",
+    "legendDisplay": "bottom"
+   },
+   "showProgressBar": true,
+   "eventHandlers": [
+    {
+     "type": "drilldown.customUrl",
+     "options": {
+      "url": "/app/mdt_infra_monitoring/interface_details?form.tk_node=$tk_node$&form.tk_interface=$row.interface.value$&form.global_time.earliest=$global_time.earliest$&form.global_time.latest=$global_time.latest$&form.site=$site$",
+      "newTab": false
+     }
+    }
+   ]
+  },
+  "viz_table": {
+   "type": "splunk.table",
+   "title": "Interfaces; click a row to open",
+   "dataSources": {
+    "primary": "ds_table"
+   },
+   "options": {
+    "count": 100
+   },
+   "showProgressBar": true,
+   "eventHandlers": [
+    {
+     "type": "drilldown.customUrl",
+     "options": {
+      "url": "/app/mdt_infra_monitoring/interface_details?form.tk_node=$tk_node$&form.tk_interface=$row.Interface.value$&form.global_time.earliest=$global_time.earliest$&form.global_time.latest=$global_time.latest$&form.site=$site$",
+      "newTab": false
+     }
+    }
+   ]
+  }
+ },
+ "dataSources": {
+  "ds_sites": {
+   "type": "ds.search",
+   "name": "sites",
+   "options": {
+    "query": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label"
+   }
+  },
+  "ds_nodes": {
+   "type": "ds.search",
+   "name": "nodes",
+   "options": {
+    "query": "| `mdt_nodes($global_time.earliest$, $site$)`"
+   }
+  },
+  "ds_rates": {
+   "type": "ds.search",
+   "name": "rates",
+   "options": {
+    "query": "| `mdt_if_counters($tk_node$,*, $site$)` | `mdt_physical_ports` | `mdt_if_rates`"
+   }
+  },
+  "ds_throughput": {
+   "type": "ds.chain",
+   "name": "throughput",
+   "options": {
+    "extend": "ds_rates",
+    "query": "| bin _time span=5m | where _time + 300 <= now() | stats avg(in_bps) as in avg(out_bps) as out by _time interface | stats sum(in) as in sum(out) as out by _time | eval \"In (Mb/s)\"=round(in / 1000000, 2), \"Out (Mb/s)\"=round(out / 1000000, 2) | fields - in out"
+   }
+  },
+  "ds_errors": {
+   "type": "ds.chain",
+   "name": "errors",
+   "options": {
+    "extend": "ds_rates",
+    "query": "| bin _time span=5m | where _time + 300 <= now() | timechart span=5m sum(in_errs) as \"In errors\" sum(out_errs) as \"Out errors\""
+   }
+  },
+  "ds_err_tile": {
+   "type": "ds.chain",
+   "name": "err_tile",
+   "options": {
+    "extend": "ds_rates",
+    "query": "| bin _time span=5m | stats sum(in_errs) as e_in sum(out_errs) as e_out by _time | eval errors=e_in + e_out | sort 0 _time | accum errors as total | fields _time errors total"
+   }
+  },
+  "ds_reporting": {
+   "type": "ds.chain",
+   "name": "reporting",
+   "options": {
+    "extend": "ds_rates",
+    "query": "| timechart span=5m dc(interface) as Interfaces | where _time + 300 <= now()"
+   }
+  },
+  "ds_top_peak": {
+   "type": "ds.chain",
+   "name": "top_peak",
+   "options": {
+    "extend": "ds_rates",
+    "query": "| eval peak=round(max(in_bps, out_bps) / 1000000, 2) | stats max(peak) as \"Peak (Mb/s)\" by interface | sort - \"Peak (Mb/s)\" | head 5"
+   }
+  },
+  "ds_top_errors": {
+   "type": "ds.chain",
+   "name": "top_errors",
+   "options": {
+    "extend": "ds_rates",
+    "query": "| stats sum(in_errs) as \"In errors\" sum(out_errs) as \"Out errors\" by interface | eval total='In errors' + 'Out errors' | where total > 0 | sort - total | head 5 | fields - total"
+   }
+  },
+  "ds_table": {
+   "type": "ds.chain",
+   "name": "table",
+   "options": {
+    "extend": "ds_rates",
+    "query": "| stats avg(in_bps) as ain avg(out_bps) as aout max(in_bps) as pin max(out_bps) as pout sum(in_errs) as \"In errors\" sum(out_errs) as \"Out errors\" by interface | eval \"Avg in (Mb/s)\"=round(ain / 1000000, 2), \"Avg out (Mb/s)\"=round(aout / 1000000, 2), \"Peak in (Mb/s)\"=round(pin / 1000000, 2), \"Peak out (Mb/s)\"=round(pout / 1000000, 2) | fields - ain aout pin pout | rename interface as Interface | sort 0 Interface"
+   }
+  },
+  "ds_nodata": {
+   "type": "ds.chain",
+   "name": "nodata",
+   "options": {
+    "extend": "ds_rates",
+    "query": "| stats count | where count=0 | eval Note=\"No interface counters for $tk_node$ in this range. Switch Traffic needs the counters of the device.\" | fields Note"
+   }
+  }
+ },
+ "layout": {
+  "type": "grid",
+  "globalInputs": [
+   "input_time",
+   "input_site",
+   "input_node"
+  ],
+  "layoutDefinitions": {
+   "layout_1": {
+    "type": "grid",
+    "options": {
+     "width": 1440,
+     "height": 1340
+    },
+    "structure": [
+     {
+      "item": "viz_nodata",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 0,
+       "w": 1440,
+       "h": 80
+      }
+     },
+     {
+      "item": "viz_reporting",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 80,
+       "w": 360,
+       "h": 200
+      }
+     },
+     {
+      "item": "viz_in",
+      "type": "block",
+      "position": {
+       "x": 360,
+       "y": 80,
+       "w": 360,
+       "h": 200
+      }
+     },
+     {
+      "item": "viz_out",
+      "type": "block",
+      "position": {
+       "x": 720,
+       "y": 80,
+       "w": 360,
+       "h": 200
+      }
+     },
+     {
+      "item": "viz_errors",
+      "type": "block",
+      "position": {
+       "x": 1080,
+       "y": 80,
+       "w": 360,
+       "h": 200
+      }
+     },
+     {
+      "item": "viz_top_peak",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 280,
+       "w": 720,
+       "h": 260
+      }
+     },
+     {
+      "item": "viz_top_errors",
+      "type": "block",
+      "position": {
+       "x": 720,
+       "y": 280,
+       "w": 720,
+       "h": 260
+      }
+     },
+     {
+      "item": "viz_throughput",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 540,
+       "w": 720,
+       "h": 320
+      }
+     },
+     {
+      "item": "viz_error_chart",
+      "type": "block",
+      "position": {
+       "x": 720,
+       "y": 540,
+       "w": 720,
+       "h": 320
+      }
+     },
+     {
+      "item": "viz_table",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 860,
+       "w": 1440,
+       "h": 480
+      }
+     }
+    ]
+   }
+  },
+  "tabs": {
+   "items": [
+    {
+     "label": "Switch",
+     "layoutId": "layout_1"
+    }
+   ]
+  }
+ },
+ "applicationProperties": {}
+}
+    ]]></definition>
+</dashboard>
