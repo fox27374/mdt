@@ -1,0 +1,44 @@
+# Consul loader groups and telemetry profiles. No secrets: credentials are the names of env sets
+# (SWITCH -> ${SWITCH_USERNAME}/${SWITCH_PASSWORD}, FW -> ${FW_USERNAME}/${FW_PASSWORD}, from gnmic_env).
+# Read only by gnmic/k8s/generate, not by gnmic. The file is JSON (full-line # comments are stripped first;
+# it is also valid YAML). Keep one value per line.
+#
+# profiles: port, subscriptions, extra target fields, default credential set. The NetBox template
+#   (config/netbox-targets.tmpl) uses them; so does every group below.
+# groups: consul service name -> profile and credential set. One service name per group (the consul
+#   loader keeps only one `services:` entry per name). Device registrations: config/consul/targets.hcl.
+# Site with other credential sets: copy this file, change it, run gnmic/k8s/generate --groups <file> --out <dir>.
+{
+  "profiles": {
+    "iosxe": {
+      "port": 57400,
+      "subscriptions": ["xe_if_stats", "xe_cpu_stats", "xe_mem_stats", "xe_poe_stats", "xe_if_info", "xe_cdp_info", "xe_mac_info", "xe_arp_info", "xe_lag_info", "xe_inventory"],
+      "extra": {},
+      "credentials": "SWITCH"
+    },
+    "nxos": {
+      "port": 57400,
+      "subscriptions": ["nx_if_stats", "nx_if_errors", "nx_cpu_stats", "nx_mem_stats", "nx_if_info", "nx_cdp_info", "nx_lldp_info", "nx_mac_info", "nx_arp_info", "nx_lag_info"],
+      "extra": {"skip-verify": false, "tls-ca": "/app/config/ca.pem"},
+      "credentials": "SWITCH"
+    },
+    "wlc": {
+      "port": 57400,
+      "subscriptions": ["xe_cpu_stats", "xe_mem_stats", "wl_client_stats", "wl_ap_stats", "wl_info", "wl_radio_info", "wl_client_roam"],
+      "extra": {},
+      "credentials": "SWITCH"
+    },
+    "panos": {
+      "port": 9339,
+      "subscriptions": ["panos_if_stats", "panos_if_info", "panos_xml_session", "panos_xml_dp", "panos_xml_ha", "panos_xml_counters", "panos_xml_env", "panos_xml_system", "panos_xml_license"],
+      "extra": {},
+      "credentials": "FW"
+    }
+  },
+  "groups": {
+    "gnmi-iosxe": {"profile": "iosxe", "credentials": "SWITCH"},
+    "gnmi-nxos": {"profile": "nxos", "credentials": "SWITCH"},
+    "gnmi-wlc": {"profile": "wlc", "credentials": "SWITCH"},
+    "gnmi-panos": {"profile": "panos", "credentials": "FW"}
+  }
+}

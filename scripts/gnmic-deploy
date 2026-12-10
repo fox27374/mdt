@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Deploy gnmic/config/mdt.yaml, mdt-file.yaml, targets.yaml, netbox-targets.tmpl and otel.yaml to the live stack on the test host (kof-ibk-debian4) and restart it.
-# mdt-file.yaml is generated (python3 gnmic/k8s/generate) and is not checked here: run generate before deploying.
+# Deploy gnmic/config/mdt.yaml, mdt-consul.yaml, consul/targets.hcl, netbox-targets.tmpl and otel.yaml to the live stack on the test host (kof-ibk-debian4) and restart it.
+# mdt-consul.yaml and netbox-targets.tmpl are generated (python3 gnmic/k8s/generate) and are not checked here: run generate before deploying.
 # Maintainer lab only. The live stack runs from /home/claude/mdt/gnmic (compose project, claude-owned).
 #
 #   scripts/gnmic-deploy
 #
 # Each changed file is backed up to /home/claude/<file>.bak-<timestamp> first (a file new on the host has no backup);
 # rollback = copy it back and restart.
-# Restarts gnmic-1 gnmic-2 when mdt.yaml, mdt-file.yaml, targets.yaml or netbox-targets.tmpl changed, otel-collector when otel.yaml changed. Nothing changed: no restart.
+# Restarts gnmic-1 gnmic-2 when mdt.yaml, mdt-consul.yaml or netbox-targets.tmpl changed, otel-collector when otel.yaml changed,
+# and runs `consul reload` (no restart) when consul/targets.hcl changed. Nothing changed: no restart.
 # Env: MDTHOST (default claude@172.24.89.69), MDTHOST_KEY (optional ssh private key).
 set -euo pipefail
 host=${MDTHOST:-claude@172.24.89.69}
@@ -17,18 +18,21 @@ ssh_cmd=(ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new "$host")
 root=$(git rev-parse --show-toplevel)
 exec 2> >(grep -v -E 'setlocale|Warning: Permanently' >&2)
 
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$root/gnmic/config" -cf - mdt.yaml mdt-file.yaml targets.yaml netbox-targets.tmpl otel.yaml | "${ssh_cmd[@]}" "set -e
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$root/gnmic/config" -cf - mdt.yaml mdt-consul.yaml netbox-targets.tmpl otel.yaml consul/targets.hcl | "${ssh_cmd[@]}" "set -e
   stage=\$(mktemp -d); trap 'rm -rf \$stage' EXIT; tar -xf - -C \$stage
-  ts=\$(date +%Y%m%d-%H%M%S); restart=''; gnmic=''
-  for f in mdt.yaml mdt-file.yaml targets.yaml netbox-targets.tmpl otel.yaml; do
+  ts=\$(date +%Y%m%d-%H%M%S); restart=''; gnmic=''; reload=''
+  for f in mdt.yaml mdt-consul.yaml netbox-targets.tmpl otel.yaml consul/targets.hcl; do
     cmp -s \$stage/\$f $live/\$f && continue
-    if [ -e $live/\$f ]; then cp $live/\$f /home/claude/\$f.bak-\$ts; bak=\"backup /home/claude/\$f.bak-\$ts\"; else bak='new on host, no backup'; fi
+    mkdir -p \$(dirname $live/\$f)
+    b=\$(basename \$f)
+    if [ -e $live/\$f ]; then cp $live/\$f /home/claude/\$b.bak-\$ts; bak=\"backup /home/claude/\$b.bak-\$ts\"; else bak='new on host, no backup'; fi
     cp \$stage/\$f $live/\$f
     echo \"\$f updated, \$bak\"
-    case \$f in otel.yaml) restart=\"\$restart otel-collector\";; *) gnmic='gnmic-1 gnmic-2';; esac
+    case \$f in otel.yaml) restart=\"\$restart otel-collector\";; consul/targets.hcl) reload=1;; *) gnmic='gnmic-1 gnmic-2';; esac
   done
-  [ -z \"\$restart\$gnmic\" ] && { echo 'live config already matches, nothing restarted'; exit 0; }
   export XDG_RUNTIME_DIR=/run/user/10782
+  [ -n \"\$reload\" ] && { podman exec consul consul reload; echo 'consul reloaded (targets.hcl)'; }
+  [ -z \"\$restart\$gnmic\" ] && { echo 'live config already matches, nothing restarted'; exit 0; }
   podman restart \$restart \$gnmic >/dev/null
   sleep 5
   podman ps --filter name=gnmic-1 --filter name=gnmic-2 --filter name=otel-collector --format '{{.Names}} {{.Status}}'"

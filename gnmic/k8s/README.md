@@ -38,27 +38,27 @@ kubectl apply -k gnmic/k8s/overlays/cluster   # or overlays/single
 
 ## Targets without NetBox
 
-The overlays load targets from NetBox (`loader: type: http` in `gnmic/config/mdt.yaml`). A site without NetBox uses the `components/targets-file` component: gnmic's file loader reads `/app/config/targets.yaml` every 30s, from the `gnmic-config` ConfigMap.
+NetBox is the default (`loader: type: http` in `gnmic/config/mdt.yaml`). Without NetBox the overlays load targets through
+the consul loader (`mdt-consul.yaml`), from Consul service definitions:
 
-The target list is shared with compose: edit `gnmic/config/targets.yaml`, then run `python3 gnmic/k8s/generate`, which copies it to `components/targets-file/files/targets.yaml`. `--check` fails while the copy is stale. Credentials are not set in the list yet, and `${VAR}` is not expanded there.
+- Devices: `gnmic/config/consul/targets.hcl`, one `services` block per device. `name` is the group, `id` the target name,
+  `address`/`port` the gNMI endpoint, `meta` the `site` and `mgmt_ip` event-tags.
+- Groups: `gnmic/config/consul-groups.yaml`. A group is a consul service name (`gnmi-iosxe`, ...) with its telemetry profile
+  (port, subscriptions) and credential set.
+- Credentials: `<SET>_USERNAME` and `<SET>_PASSWORD` per set (`SWITCH`, `FW`), the same keys as `gnmic_env`. They go into
+  the `gnmic-env` Secret. A new set needs its two keys there.
 
-1. Enable it: uncomment `# - ../../components/targets-file` in `overlays/<variant>/kustomization.yaml`, then `kubectl apply -k`. The gnmic workload then loads `mdt-file.yaml` (the NetBox loader replaced by the file loader) instead of `mdt.yaml`.
-2. Per-site list without touching the shared file: a local overlay with its own `targets.yaml` (the component must still be enabled in the overlay it builds on):
+Enable:
 
-   ```yaml
-   apiVersion: kustomize.config.k8s.io/v1beta1
-   kind: Kustomization
-   resources:
-     - ../../gnmic/k8s/overlays/single   # path to the overlay in this repo
-   configMapGenerator:
-     - name: gnmic-config
-       behavior: merge
-       files:
-         - targets.yaml
-   ```
+1. Uncomment `# - ../../components/targets-consul` in `overlays/<variant>/kustomization.yaml`. The single overlay also needs
+   `# - ../../components/consul` (uncomment both lines). The cluster overlay always has consul.
+2. `python3 gnmic/k8s/generate`, then `kubectl apply -k`. The gnmic workload loads `mdt-consul.yaml` instead of `mdt.yaml`.
 
-   kustomize resolves `resources` inside the repo root, so keep that overlay in the repo (for example `gnmic/k8s/sites/<site>`) or point it at a git URL.
-3. Reload: gnmic rereads the file every 30s and adds or removes targets. A ConfigMap change reaches the pod in about a minute (kubelet sync). Edit the live ConfigMap in place (its name carries a hash, see `kubectl -n mdt get cm`) and it propagates without a restart. A `kubectl apply -k` with changed content creates a new hashed ConfigMap and rolls the pod, and the next apply overwrites an in-place edit.
+Change targets: edit `targets.hcl`, run `generate`, `kubectl apply -k`. The `consul-targets` ConfigMap carries a hash, so the
+consul pod is rolled and reads the new file. Unlike the old file loader, targets are not edited in place on the cluster.
+
+A site with other credential sets: `python3 gnmic/k8s/generate --groups <file> --out <dir>` writes `mdt-consul.yaml` (cluster)
+and `mdt-consul-single.yaml` from a groups file of the same format as `consul-groups.yaml`.
 
 ## Exposing :9273 without otel
 
@@ -74,4 +74,4 @@ gnmic/k8s/check                     # generate --check, asserts, config parse, k
 SKIP_KUBECTL=1 gnmic/k8s/check      # same without kubectl
 ```
 
-Generated files under `overlays/*/files/` and `components/otel/files/` are committed. Do not edit them.
+Generated files under `overlays/*/files/`, `components/*/files/` and `gnmic/config/mdt-consul.yaml` are committed. Do not edit them.

@@ -67,8 +67,10 @@ flowchart LR
 | [compose.yaml](gnmic/compose.yaml) | Main Compose stack: Consul, two clustered gnmic collectors, gnmic output, NATS, and the OpenTelemetry collector. |
 | [compose-debug.yaml](gnmic/compose-debug.yaml) | Identical stack to `compose.yaml` but with `--debug` added to every gnmic command — used for troubleshooting. |
 | [config/mdt.yaml](gnmic/config/mdt.yaml) | The core gnmic **collector** config: global auth, clustering, targets (or the NetBox `loader:`), subscriptions, processors, and the NATS output. |
-| [config/targets.yaml](gnmic/config/targets.yaml) | The file-loader target list (no NetBox), read when `GNMIC_CONFIG=mdt-file.yaml`. Generated `config/mdt-file.yaml` is the matching collector config. |
-| [config/netbox-targets.tmpl](gnmic/config/netbox-targets.tmpl) | Turns the NetBox device list into gnmic targets, for the NetBox target source (see [NetBox target source](#netbox-target-source-optional)). |
+| [config/mdt-consul.yaml](gnmic/config/mdt-consul.yaml) | Generated collector config with the consul loader (no NetBox), read when `GNMIC_CONFIG=mdt-consul.yaml`. |
+| [config/consul-groups.yaml](gnmic/config/consul-groups.yaml) | Consul groups (service name = profile + credential set) and telemetry profiles. Source of the NetBox template and `mdt-consul.yaml`. |
+| [config/consul/targets.hcl](gnmic/config/consul/targets.hcl) | Device registrations for the consul loader: one consul service per device, mounted into the consul container. |
+| [config/netbox-targets.tmpl](gnmic/config/netbox-targets.tmpl) | Generated from `consul-groups.yaml`. Turns the NetBox device list into gnmic targets, for the NetBox target source (see [NetBox target source](#netbox-target-source-optional)). |
 | [config/output.yaml](gnmic/config/output.yaml) | The gnmic **output** config: reads from NATS and exposes the Prometheus endpoint. |
 | [config/otel.yaml](gnmic/config/otel.yaml) | The OpenTelemetry **collector** config: receives Cisco model-driven telemetry (`yang_grpc`), scrapes gnmic-output and host metrics, and exports to Splunk HEC. |
 | [config/ca.pem](gnmic/config/ca.pem) | CA certificate used to verify the NX-OS switch gRPC endpoints. |
@@ -141,12 +143,14 @@ event. The dial-out subscription is `57009` in `dialout-iosxe.yaml`.
 
 ### Target sources
 
-NetBox is the default. Without NetBox, gnmic reads the list in [config/targets.yaml](gnmic/config/targets.yaml) instead:
+NetBox is the default. Without NetBox, gnmic reads the devices from Consul service definitions (consul loader):
 
-- Set `GNMIC_CONFIG=mdt-file.yaml` in `gnmic/.env` (compose reads it for `${GNMIC_CONFIG}`) or in the shell, then `podman-compose up -d gnmic-1 gnmic-2`.
+- Devices: [config/consul/targets.hcl](gnmic/config/consul/targets.hcl), one `services` block per device (name = group, id = target name, address and port = gNMI endpoint, meta `site` and `mgmt_ip`).
+- Groups and profiles: [config/consul-groups.yaml](gnmic/config/consul-groups.yaml). Each group is a consul service name with its profile and credential set (`SWITCH` or `FW`, from `gnmic_env`).
+- Set `GNMIC_CONFIG=mdt-consul.yaml` in `gnmic/.env` (compose reads it for `${GNMIC_CONFIG}`) or in the shell, then `podman-compose up -d consul gnmic-1 gnmic-2`.
   The config path is fixed when the container is created, so a restart is not enough.
-- Edit `gnmic/config/targets.yaml` and deploy with `scripts/gnmic-deploy`, or copy it to the host. gnmic rereads the file every 30s: no restart.
-- `config/mdt-file.yaml` is generated from `mdt.yaml` (`python3 gnmic/k8s/generate`). Credentials are not set in the list yet, and `${VAR}` is not expanded there.
+- Edit `config/consul/targets.hcl` and deploy with `scripts/gnmic-deploy`: it copies the file and runs `consul reload`. No gnmic restart.
+- `config/mdt-consul.yaml`, `config/netbox-targets.tmpl` and the k8s copies are generated (`python3 gnmic/k8s/generate`). Kubernetes: see [gnmic/k8s/README.md](gnmic/k8s/README.md#targets-without-netbox).
 
 ### NetBox target source (optional)
 

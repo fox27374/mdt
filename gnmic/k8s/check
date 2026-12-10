@@ -8,36 +8,64 @@ trap 'rm -rf "$tmp"' EXIT
 
 python3 "$here/generate" --check
 
-single="$here/overlays/single/files/mdt.yaml"
-if grep -Eq '^clustering:|^api' "$single" || grep -Eq '^  nats:|^[ ]+- nats$' "$single"; then
-  echo "check: single mdt.yaml still has clustering or a nats output" >&2
+# Consul variants: the consul loader, no NetBox, single without clustering or nats.
+for f in "$here/../config/mdt-consul.yaml" "$here/overlays/cluster/files/mdt-consul.yaml" "$here/overlays/single/files/mdt-consul.yaml"; do
+  grep -Eq '^  type: consul$' "$f" || { echo "check: ${f#"$here"/} has no consul loader" >&2; exit 1; }
+  if grep -qi netbox "$f"; then echo "check: ${f#"$here"/} still mentions NetBox" >&2; exit 1; fi
+done
+single_consul="$here/overlays/single/files/mdt-consul.yaml"
+if grep -Eq '^clustering:|^api' "$single_consul" || grep -Eq '^  nats:|^[ ]+- nats$' "$single_consul"; then
+  echo "check: single mdt-consul.yaml still has clustering or a nats output" >&2
   exit 1
 fi
 
-# File loader variant (components/targets-file): the derived mdt-file.yaml has the file loader and no NetBox.
-for f in "$here/overlays/cluster/files/mdt-file.yaml" "$here/overlays/single/files/mdt-file.yaml" "$here/../config/mdt-file.yaml"; do
-  grep -Eq '^  type: file$' "$f" || { echo "check: ${f#"$here"/} has no file loader" >&2; exit 1; }
-  if grep -qi netbox "$f"; then echo "check: ${f#"$here"/} still mentions NetBox" >&2; exit 1; fi
-done
+# Consul asserts (stdlib only, so they run without pyyaml): groups from consul-groups.yaml, services in each
+# consul variant, one credential set per group, device registrations in targets.hcl.
+python3 - "$here" <<'PYEOF'
+import os, re, sys
+from importlib.machinery import SourceFileLoader
+here = sys.argv[1]
+gen = SourceFileLoader("generate", os.path.join(here, "generate")).load_module()
+groups = gen.load_groups(os.path.join(here, "../config/consul-groups.yaml"))["groups"]
+for rel in ["../config/mdt-consul.yaml", "overlays/cluster/files/mdt-consul.yaml", "overlays/single/files/mdt-consul.yaml"]:
+    text = open(os.path.join(here, rel)).read()
+    services = re.findall(r'^    - name: "([^"]+)"$', text, re.M)
+    assert len(services) == len(set(services)) == len(groups), rel + ": services %s, groups %s" % (services, sorted(groups))
+    assert sorted(services) == sorted(groups), rel + ": services differ from groups"
+    for name, g in groups.items():
+        cred = g["credentials"]
+        for var in ("USERNAME", "PASSWORD"):
+            assert '"${%s_%s}"' % (cred, var) in text, "%s: group %s lacks %s_%s" % (rel, name, cred, var)
+    print("consul loader ok: " + rel)
+hcl = open(os.path.join(here, "../config/consul/targets.hcl")).read()
+blocks = re.findall(r'services \{\s*name = "([^"]+)"\s*id = "([^"]+)"', hcl)
+assert blocks, "targets.hcl: no service blocks"
+assert len(blocks) == len(set(i for _, i in blocks)), "targets.hcl: duplicate id"
+for name, _ in blocks:
+    assert name in groups, "targets.hcl: service %s is not a group in consul-groups.yaml" % name
+print("targets.hcl ok: %d devices" % len(blocks))
+PYEOF
 
 if python3 -c 'import yaml' 2>/dev/null; then
   python3 - "$here" <<'PYEOF'
-import glob, os, sys, yaml
+import glob, os, re, sys, yaml
 here = sys.argv[1]
 paths = glob.glob(os.path.join(here, "overlays/*/files/mdt.yaml")) + \
-    glob.glob(os.path.join(here, "overlays/*/files/mdt-file.yaml")) + \
+    glob.glob(os.path.join(here, "overlays/*/files/mdt-consul.yaml")) + \
     glob.glob(os.path.join(here, "overlays/*/files/output.yaml")) + \
     [os.path.join(here, "components/otel/files/config.yaml"),
-     os.path.join(here, "components/targets-file/files/targets.yaml"),
-     os.path.join(here, "../config/mdt-file.yaml"),
-     os.path.join(here, "../config/targets.yaml")]
+     os.path.join(here, "../config/mdt-consul.yaml"),
+     os.path.join(here, "../config/mdt.yaml"),
+     os.path.join(here, "../config/output.yaml"),
+     os.path.join(here, "../config/consul-groups.yaml")]
 for p in sorted(paths):
     with open(p) as f:
         yaml.safe_load(f)
     print("parsed " + os.path.relpath(p, here))
+
 PYEOF
 else
-  echo "check: python3 yaml not installed, config parse skipped"
+  echo "check: python3 yaml not installed, YAML parse skipped"
 fi
 
 if [[ "${SKIP_KUBECTL:-0}" == 1 ]]; then
@@ -45,26 +73,49 @@ if [[ "${SKIP_KUBECTL:-0}" == 1 ]]; then
   exit 0
 fi
 command -v kubectl >/dev/null || { echo "check: kubectl not found (SKIP_KUBECTL=1 skips the render)" >&2; exit 2; }
+
+# count_named <file> <kind> <name>: documents of that kind and metadata.name (kubectl prints kind before metadata).
+count_named() {
+  awk -v k="$2" -v n="$3" '/^---$/{kind=""; m=0} /^kind: /{kind=$2} /^metadata:/{m=1; next} m && /^  name: /{ if (kind==k && $2==n) c++; m=0 } END{print c+0}' "$1"
+}
+
 for variant in cluster single; do
   kubectl kustomize "$here/overlays/$variant" > "$tmp/$variant.yaml"
   echo "rendered overlays/$variant"
+  [[ "$(count_named "$tmp/$variant.yaml" Deployment consul)" == "$([[ $variant == cluster ]] && echo 1 || echo 0)" ]] \
+    || { echo "check: $variant (plain) consul Deployment count is wrong" >&2; exit 1; }
+  grep -Eq '^ +- /app/config/mdt\.yaml$' "$tmp/$variant.yaml" || { echo "check: $variant plain gnmic args do not load mdt.yaml" >&2; exit 1; }
 done
 # Cluster gnmic: StatefulSet with two replicas (a kind line starts each document).
 awk '/^---$/{s=0} /^kind: StatefulSet$/{s=1} s && /^  replicas: 2$/{ok=1} END{exit !ok}' "$tmp/cluster.yaml" \
   || { echo "check: cluster overlay has no StatefulSet with replicas 2" >&2; exit 1; }
 
-# Targets-file variant: copy the tree, uncomment the component line in each overlay, render. A temp
+# Consul targets: copy the tree, uncomment the component lines in the overlay, render. A temp
 # kustomization that lists the overlay as a resource cannot merge the component's ConfigMap, so the copy is rendered.
 cp -R "$here" "$tmp/k8s"
-for variant in cluster single; do
+enable() { # enable <variant> <component>...: uncomment "# - ../../components/<component>" in the copied overlay
+  local variant="$1" c k; shift
   k="$tmp/k8s/overlays/$variant/kustomization.yaml"
-  sed 's|^  # - \.\./\.\./components/targets-file$|  - ../../components/targets-file|' "$k" > "$k.new" && mv "$k.new" "$k"
-  grep -Fqx '  - ../../components/targets-file' "$k" || { echo "check: $variant overlay has no commented targets-file line" >&2; exit 1; }
-  kubectl kustomize "$tmp/k8s/overlays/$variant" > "$tmp/$variant-targets.yaml"
-  r="$tmp/$variant-targets.yaml"
-  grep -Eq '^ +- /app/config/mdt-file\.yaml$' "$r" || { echo "check: $variant gnmic args do not load mdt-file.yaml" >&2; exit 1; }
+  for c in "$@"; do
+    sed "s|^  # - \.\./\.\./components/$c\$|  - ../../components/$c|" "$k" > "$k.new" && mv "$k.new" "$k"
+    grep -Fqx "  - ../../components/$c" "$k" || { echo "check: $variant overlay has no commented $c line" >&2; exit 1; }
+  done
+}
+expect() { [[ "$(count_named "$1" "$2" "$3")" == "$4" ]] || { echo "check: $5 ($2 $3 count != $4)" >&2; exit 1; }; }
+
+enable cluster targets-consul
+kubectl kustomize "$tmp/k8s/overlays/cluster" > "$tmp/cluster-consul.yaml"
+enable single consul targets-consul
+kubectl kustomize "$tmp/k8s/overlays/single" > "$tmp/single-consul.yaml"
+
+for variant in cluster single; do
+  r="$tmp/$variant-consul.yaml"
+  grep -Eq '^ +- /app/config/mdt-consul\.yaml$' "$r" || { echo "check: $variant gnmic args do not load mdt-consul.yaml" >&2; exit 1; }
   if grep -Eq '^ +- /app/config/mdt\.yaml$' "$r"; then echo "check: $variant gnmic args still load mdt.yaml" >&2; exit 1; fi
-  grep -Eq '^  targets\.yaml: ' "$r" || { echo "check: $variant ConfigMap has no targets.yaml key" >&2; exit 1; }
-  echo "rendered overlays/$variant with targets-file"
+  grep -Eq '^  targets\.hcl: ' "$r" || { echo "check: $variant ConfigMap has no targets.hcl key" >&2; exit 1; }
+  grep -Fq 'mountPath: /consul/targets' "$r" && grep -Fq -- '-config-dir=/consul/targets' "$r" || { echo "check: $variant consul has no /consul/targets mount or -config-dir" >&2; exit 1; }
+  expect "$r" Deployment consul 1 "$variant with consul"
+  expect "$r" Service consul 1 "$variant with consul"
+  echo "rendered overlays/$variant with consul targets"
 done
 echo "check: ok"
