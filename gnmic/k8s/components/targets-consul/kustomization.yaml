@@ -15,19 +15,19 @@ patches:
       name: consul
     patch: |-
       - op: add
-        path: /spec/template/spec/containers/0/volumeMounts
+        path: /spec/template/spec/containers/0/volumeMounts/-
         value:
-          - name: targets
-            mountPath: /consul/targets
+          name: targets
+          mountPath: /consul/targets
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: -config-dir=/consul/targets
       - op: add
-        path: /spec/template/spec/volumes
+        path: /spec/template/spec/volumes/-
         value:
-          - name: targets
-            configMap:
-              name: consul-targets
+          name: targets
+          configMap:
+            name: consul-targets
   # Both gnmic workloads (Deployment in single, StatefulSet in cluster). Args: ["subscribe", "--config", <path>].
   - target:
       group: apps
