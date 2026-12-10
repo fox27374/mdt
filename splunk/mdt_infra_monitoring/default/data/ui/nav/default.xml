@@ -2,7 +2,6 @@
   <view name="network_overview" default="true" />
   <view name="client_search" />
   <view name="switch_details" />
-  <view name="switch_traffic" />
   <view name="interface_details" />
   <view name="wireless_overview" />
   <view name="client_details" />
