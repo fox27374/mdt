@@ -15,10 +15,19 @@ spec:
       containers:
         - name: consul
           image: docker.io/hashicorp/consul:2.0
-          args: ["agent", "-server", "-ui", "-node=server-1", "-bootstrap-expect=1", "-client=0.0.0.0"]
+          # The binary, not the image entrypoint: the entrypoint switches to the consul user (su-exec), which a
+          # restricted pod (OpenShift random UID) may not do. Data in an emptyDir, writable for any UID.
+          command: ["consul"]
+          args: ["agent", "-server", "-ui", "-node=server-1", "-bootstrap-expect=1", "-client=0.0.0.0", "-data-dir=/consul/data"]
+          volumeMounts:
+            - name: data
+              mountPath: /consul/data
           ports:
             - name: http
               containerPort: 8500
+      volumes:
+        - name: data
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
