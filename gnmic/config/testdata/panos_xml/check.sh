@@ -13,7 +13,7 @@ trap 'rm -rf "$tmp"' EXIT
 fail=0
 for in in "$dir"/panos_xml_*.jsonl; do
   name=$(basename "$in" .jsonl)
-  # Mounted where the stack mounts it (/app/config: tls-ca paths in mdt.yaml point there).
+  # Mounted where the stack mounts it (/app/config).
   podman run --rm --entrypoint /app/gnmic -v "$cfg":/app/config:ro -v "$dir":/fx:ro "$img" \
     --config /app/config/mdt.yaml processor --name panos-xmlapi --input "/fx/$name.jsonl" > "$tmp/$name.json"
   if diff -u <(jq -S . "$dir/expected/$name.json") <(jq -S . "$tmp/$name.json"); then

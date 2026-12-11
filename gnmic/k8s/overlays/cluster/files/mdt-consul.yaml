@@ -58,8 +58,7 @@ loader:
       config:
         username: "${SWITCH_USERNAME}"
         password: "${SWITCH_PASSWORD}"
-        "skip-verify": false
-        "tls-ca": "/app/config/ca.pem"
+        "skip-verify": true
         subscriptions:
           - "nx_if_stats"
           - "nx_if_errors"
