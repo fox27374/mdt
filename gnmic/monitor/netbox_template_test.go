@@ -94,11 +94,8 @@ func TestNetBoxTemplateTargets(t *testing.T) {
 		t.Errorf("panos credentials: %v / %v", pa["username"], pa["password"])
 	}
 	nx := targets["ntsnxsw01"]
-	if nx["tls-ca"] != "/app/config/ca.pem" || nx["skip-verify"] != false {
-		t.Errorf("nxos tls fields: %v / %v", nx["tls-ca"], nx["skip-verify"])
-	}
-	if _, ok := targets["ibk-lab-sw98"]["tls-ca"]; ok {
-		t.Errorf("iosxe target must not carry tls-ca")
+	if _, ok := nx["tls-ca"]; ok || nx["skip-verify"] != true {
+		t.Errorf("nxos tls fields: tls-ca %v / skip-verify %v, want none / true", nx["tls-ca"], nx["skip-verify"])
 	}
 
 	// Switches carry the SWITCH credential set (the profile default), as ${SWITCH_*} for gnmic to expand.

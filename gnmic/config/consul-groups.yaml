@@ -19,7 +19,7 @@
     "nxos": {
       "port": 57400,
       "subscriptions": ["nx_if_stats", "nx_if_errors", "nx_cpu_stats", "nx_mem_stats", "nx_if_info", "nx_cdp_info", "nx_lldp_info", "nx_mac_info", "nx_arp_info", "nx_lag_info"],
-      "extra": {"skip-verify": false, "tls-ca": "/app/config/ca.pem"},
+      "extra": {"skip-verify": true},
       "credentials": "SWITCH"
     },
     "wlc": {

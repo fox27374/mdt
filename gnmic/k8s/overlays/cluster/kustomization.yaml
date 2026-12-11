@@ -13,7 +13,6 @@ configMapGenerator:
       - files/mdt-consul.yaml
       - files/output.yaml
       - files/netbox-targets.tmpl
-      - files/ca.pem
 components:
   # Remove this line to run without the OpenTelemetry collector.
   - ../../components/otel

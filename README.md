@@ -73,7 +73,6 @@ flowchart LR
 | [config/netbox-targets.tmpl](gnmic/config/netbox-targets.tmpl) | Generated from `consul-groups.yaml`. Turns the NetBox device list into gnmic targets, for the NetBox target source (see [NetBox target source](#netbox-target-source-optional)). |
 | [config/output.yaml](gnmic/config/output.yaml) | The gnmic **output** config: reads from NATS and exposes the Prometheus endpoint. |
 | [config/otel.yaml](gnmic/config/otel.yaml) | The OpenTelemetry **collector** config: receives Cisco model-driven telemetry (`yang_grpc`), scrapes gnmic-output and host metrics, and exports to Splunk HEC. |
-| [config/ca.pem](gnmic/config/ca.pem) | CA certificate used to verify the NX-OS switch gRPC endpoints. |
 | [gnmic_env.template](gnmic/gnmic_env.template) | Template for device credentials. Copy to `gnmic_env` and fill in. |
 | `gnmic_env` | Actual device credentials (git-ignored). |
 | [otel_env.template](gnmic/otel_env.template) | Template for the collector's Splunk HEC token (`SPLUNK_HEC_TOKEN`). Copy to `otel_env` and fill in. |
@@ -108,7 +107,7 @@ metric names, in `filter/cisco` and `transform/cisco` in `otel.yaml`.
   ARP adjacencies (`nx_arp_info`, 5 min, DME path, split per entry like `nx_mac_info`), port-channels
   (`nx_lag_info`, 5 min, `/System/intf-items/aggr-items/AggrIf-list`: operational mode, access and trunk VLANs,
   member ports `rsmbrIfs`, split per port-channel by `nx-normalize-interfaces`)
-  (uses `config/ca.pem` for TLS).
+  (TLS without certificate check, `skip-verify`, like the other platforms).
 - **Cisco Catalyst WLC** (`wl_*`) — wireless client signal/SNR/retries, AP utilization
   and noise, client/AP/SSID mappings, and client roaming history (`wl_client_roam`).
 - **Palo Alto firewalls** (`panos_*`) — interface counters (`panos_if_stats`, 30s) and negotiated speed/duplex

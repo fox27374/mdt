@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Derive the config files gnmic reads from gnmic/config/ and the kustomize overlays.
 
-Sources (hand-written): gnmic/config/mdt.yaml, output.yaml, otel.yaml, ca.pem, consul-groups.yaml,
+Sources (hand-written): gnmic/config/mdt.yaml, output.yaml, otel.yaml, consul-groups.yaml,
 gnmic/config/consul/targets.hcl. Generated (committed, do not edit):
 
   gnmic/config/netbox-targets.tmpl   NetBox loader template, from the profiles in consul-groups.yaml
@@ -196,7 +196,6 @@ def outputs():
     mdt = read("mdt.yaml")
     tmpl = netbox_tmpl(cfg["profiles"]).encode("utf-8")
     consul = consul_body(mdt, cfg)
-    ca = read("ca.pem", binary=True)
     files = {
         "../config/netbox-targets.tmpl": tmpl,
         "../config/mdt-consul.yaml": (HEADER.format("mdt.yaml") + consul).encode("utf-8"),
@@ -204,11 +203,9 @@ def outputs():
         "overlays/cluster/files/mdt-consul.yaml": (HEADER.format("mdt.yaml") + consul).encode("utf-8"),
         "overlays/cluster/files/output.yaml": read("output.yaml", binary=True),
         "overlays/cluster/files/netbox-targets.tmpl": tmpl,
-        "overlays/cluster/files/ca.pem": ca,
         "overlays/single/files/mdt.yaml": single_mdt(mdt).encode("utf-8"),
         "overlays/single/files/mdt-consul.yaml": single_mdt(consul, "mdt-consul.yaml").encode("utf-8"),
         "overlays/single/files/netbox-targets.tmpl": tmpl,
-        "overlays/single/files/ca.pem": ca,
         "components/otel/files/config.yaml": single_otel(read("otel.yaml")).encode("utf-8"),
         "components/targets-consul/files/targets.hcl": read("consul/targets.hcl", binary=True),
     }
