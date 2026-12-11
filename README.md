@@ -154,13 +154,12 @@ NetBox is the default. Without NetBox, gnmic reads the devices from Consul servi
 
 ### NetBox target source (optional)
 
-gnmic can read the dial-in targets from NetBox (the `loader:` block in `config/mdt.yaml`) in addition to the static
-`targets:` list. The lab runs with the loader on and every static target commented out; a device not in NetBox can go
-back into the static list. Never list a device in both: gnmic runs the loader and the static targets side by side.
+gnmic reads the dial-in targets from NetBox (the `loader:` block in `config/mdt.yaml`). `config/mdt.yaml` has no
+static `targets:` list. A device not in NetBox can go into a static `targets:` block next to the loader. Never list a
+device in both: gnmic runs the loader and the static targets side by side.
 
-To switch it on: uncomment the `loader:` block, comment out the static targets that NetBox now provides, set
-`NETBOX_TOKEN` in `gnmic_env` (a NetBox v2 token, `nbt_...`) and deploy with `scripts/gnmic-deploy`. To switch it
-off: comment out `loader:`, restore the static targets, deploy.
+The loader needs `NETBOX_TOKEN` in `gnmic_env` (a NetBox v2 token, `nbt_...`); deploy with `scripts/gnmic-deploy`.
+Without NetBox, use the consul variant (above), or replace `loader:` with a static `targets:` block and deploy.
 
 A changed `gnmic_env` needs gnmic-1 and gnmic-2 recreated (see [Replacing a single service](#replacing-a-single-service)):
 `podman restart`, which `scripts/gnmic-deploy` uses, keeps the environment the containers were created with. When
