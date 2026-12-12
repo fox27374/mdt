@@ -35,8 +35,8 @@ keeps the last target list. An empty list would stop every target.
     {{- $extra = `"username": "${FW_USERNAME}", "password": "${FW_PASSWORD}", ` -}}
   {{- end -}}
   {{- $name := .name | toLower -}}
-  {{- /* site = the lowercased name up to its first dash (site1-sw01 -> site1). No dash: no site tag, because gnmic does not
-         expand env in event-tags; the otel collector sets the site from MDT_DEFAULT_SITE (config/otel.yaml). */ -}}
+  {{- /* site = the lowercased name up to its first dash (site1-sw01 -> site1). No dash: no site tag here (the template
+         cannot read env); the default-site processor in mdt.yaml sets the default. */ -}}
   {{- $parts := split $name "-" -}}
   {{- $site := "" -}}
   {{- if gt (len $parts) 1 -}}{{- $site = index $parts 0 -}}{{- end -}}

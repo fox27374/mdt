@@ -44,7 +44,7 @@ receivers:
 
   # Switch syslog, UDP 514 on the host (compose maps it to 9514). Formats:
   #   IOS-XE: <189>6744: site1-sw01: %SYS-5-CONFIG_I: Configured from console by ...
-  #   NX-OS:  <189>NTSNXSW01: 2026 Oct 24 10:31:40 CEST: %ETHPORT-5-IF_UP: Interface loopback999 is up
+  #   NX-OS:  <189>SITE1-NXSW01: 2026 Oct 24 10:31:40 CEST: %ETHPORT-5-IF_UP: Interface loopback999 is up
   #   RFC 5424 (Palo Alto firewalls): <134>1 2026-12-07T09:28:55+01:00 fw01.example.com - - - - 1,2026/12/07 ...,DECRYPTION,...
   # Severity comes from the priority (<189> = facility 23, severity 5). Lines without a message type
   # keep their text after the host as message.
