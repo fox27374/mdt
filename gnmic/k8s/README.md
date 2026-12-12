@@ -36,6 +36,9 @@ The gnmic collector count is the `replicas:` block in `kustomization.yaml` (`cou
 `kubectl apply -k gnmic/k8s`. Each pod dials its peers on its pod IP; a restarted pod gets a new name, and its old locks
 expire with the Consul session TTL before targets move.
 
+Upgrading a cluster that still runs the old gnmic StatefulSet: `kubectl apply` does not remove it, so delete it and its
+headless Service once: `kubectl -n mdt delete statefulset/gnmic service/gnmic`.
+
 ## OpenTelemetry collector
 
 - Included through `components: [./components/otel]` in `kustomization.yaml`. Remove that line to disable it.
