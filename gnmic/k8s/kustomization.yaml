@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: mdt
 resources:
-  - ../../base
+  - namespace.yaml
   - nats.yaml
   - gnmic.yaml
   - gnmic-output.yaml
@@ -15,8 +15,8 @@ configMapGenerator:
       - files/netbox-targets.tmpl
 components:
   # Remove this line to run without the OpenTelemetry collector.
-  - ../../components/otel
-  # Consul: cluster locker and gnmic leader. Always on in this variant.
-  - ../../components/consul
+  - ./components/otel
+  # Consul: cluster locker and gnmic leader. Always on.
+  - ./components/consul
   # Targets from consul service definitions (components/targets-consul) instead of NetBox. Uncomment to enable.
-  # - ../../components/targets-consul
+  # - ./components/targets-consul

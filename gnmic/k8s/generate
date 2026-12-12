@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Derive the config files gnmic reads from gnmic/config/ and the kustomize overlays.
+"""Derive the config files gnmic reads from gnmic/config/ and the kustomization in gnmic/k8s.
 
 Sources (hand-written): gnmic/config/mdt.yaml, output.yaml, otel.yaml, consul-groups.yaml,
 gnmic/config/consul/targets.hcl. Generated (committed, do not edit):
 
   gnmic/config/netbox-targets.tmpl   NetBox loader template, from the profiles in consul-groups.yaml
   gnmic/config/mdt-consul.yaml       mdt.yaml with the consul loader (groups in consul-groups.yaml)
-  overlays/*/files/*, components/otel/files/config.yaml, components/targets-consul/files/targets.hcl (copies / single variants)
+  files/*, components/otel/files/config.yaml, components/targets-consul/files/targets.hcl (copies)
 
   python3 gnmic/k8s/generate                          write the files
   python3 gnmic/k8s/generate --check                  exit 1 when a committed file is stale
-  python3 gnmic/k8s/generate --groups F --out DIR     site variant: DIR/mdt-consul.yaml (cluster) and
-                                                      DIR/mdt-consul-single.yaml, from groups file F
+  python3 gnmic/k8s/generate --groups F --out DIR     site variant: DIR/mdt-consul.yaml only, from groups file F
 
 Stdlib only. Every text edit must match the expected number of times, so a change
 to gnmic/config that these edits no longer fit stops the run instead of writing a broken file.
@@ -148,42 +147,8 @@ def consul_body(mdt, cfg):
     return text
 
 
-def single_mdt(text, src="mdt.yaml"):
-    # Clustering section (api:, api-server:, clustering:) up to the Targets banner.
-    text = sub(text, r"^#{10,}\n# Clustering\n#{10,}\n[\s\S]*?(?=^#{10,}\n# Targets\n)", "", "clustering section", 1)
-    # Subscriptions: nats output becomes the prometheus output defined below.
-    text = sub(text, r"^([ ]+)- nats$", r"\1- prometheus", "subscription outputs")
-
-    head, sep, outputs = text.partition("\noutputs:\n")
-    if not sep:
-        fail("%s: no outputs: block" % src)
-    if re.findall(r"^  (\S+):$", outputs, re.M) != ["nats"]:
-        fail("%s: outputs block is not the single nats output" % src)
-    m = re.search(r"^    event-processors:\n((?:      - \S+\n)+)", outputs, re.M)
-    if not m:
-        fail("%s: nats output has no event-processors list" % src)
-    processors = m.group(1)
-
-    lines = read("output.yaml").splitlines()
-    if "  cisco_metrics:" not in lines:
-        fail("output.yaml: cisco_metrics output missing")
-    body = []
-    for line in lines[lines.index("  cisco_metrics:") + 1:]:
-        if not line.startswith("    "):
-            break
-        body.append(line)
-    if not body or body[0] != "    type: prometheus":
-        fail("output.yaml: cisco_metrics body unexpected")
-
-    new = head + "\n" + "outputs:\n  prometheus:\n" + "\n".join(body) + "\n" + "    event-processors:\n" + processors
-    for bad in (r"^clustering:", r"^api", r"^  nats:", r"- nats$"):
-        if re.search(bad, new, re.M):
-            fail("single %s still matches %r" % (src, bad))
-    return HEADER.format(src) + new
-
-
-def single_otel(text):
-    # Host metrics: the receiver reads the host through a /hostfs mount the k8s overlay does not have.
+def otel_config(text):
+    # Host metrics: the receiver reads the host through a /hostfs mount the k8s tree does not have.
     text = sub(text, r"^  hostmetrics:\n(?:    [^\n]*\n)+", "", "hostmetrics receiver", 1)
     text = sub(text, r"receivers: \[prometheus/gnmic, hostmetrics\]", "receivers: [prometheus/gnmic]", "metrics pipeline", 1)
     if "hostmetrics" in text or "hostfs" in text:
@@ -199,14 +164,11 @@ def outputs():
     files = {
         "../config/netbox-targets.tmpl": tmpl,
         "../config/mdt-consul.yaml": (HEADER.format("mdt.yaml") + consul).encode("utf-8"),
-        "overlays/cluster/files/mdt.yaml": read("mdt.yaml", binary=True),
-        "overlays/cluster/files/mdt-consul.yaml": (HEADER.format("mdt.yaml") + consul).encode("utf-8"),
-        "overlays/cluster/files/output.yaml": read("output.yaml", binary=True),
-        "overlays/cluster/files/netbox-targets.tmpl": tmpl,
-        "overlays/single/files/mdt.yaml": single_mdt(mdt).encode("utf-8"),
-        "overlays/single/files/mdt-consul.yaml": single_mdt(consul, "mdt-consul.yaml").encode("utf-8"),
-        "overlays/single/files/netbox-targets.tmpl": tmpl,
-        "components/otel/files/config.yaml": single_otel(read("otel.yaml")).encode("utf-8"),
+        "files/mdt.yaml": read("mdt.yaml", binary=True),
+        "files/mdt-consul.yaml": (HEADER.format("mdt.yaml") + consul).encode("utf-8"),
+        "files/output.yaml": read("output.yaml", binary=True),
+        "files/netbox-targets.tmpl": tmpl,
+        "components/otel/files/config.yaml": otel_config(read("otel.yaml")).encode("utf-8"),
         "components/targets-consul/files/targets.hcl": read("consul/targets.hcl", binary=True),
     }
     return files
@@ -216,10 +178,7 @@ def site_outputs(groups_file, mdt):
     cfg = load_groups(groups_file)
     consul = consul_body(mdt, cfg)
     head = "# Generated by gnmic/k8s/generate --groups %s; do not edit.\n" % os.path.basename(groups_file)
-    return {
-        "mdt-consul.yaml": (head + consul).encode("utf-8"),
-        "mdt-consul-single.yaml": (head + single_mdt(consul, "mdt-consul.yaml")).encode("utf-8"),
-    }
+    return {"mdt-consul.yaml": (head + consul).encode("utf-8")}
 
 
 def main():
