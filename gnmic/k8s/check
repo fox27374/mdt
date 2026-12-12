@@ -100,7 +100,7 @@ render consul-plain off consul
 for name in netbox-otel netbox-plain consul-otel consul-plain; do
   r="$tmp/$name.yaml"
   case "$name" in
-    *-consul*) want=mdt-consul.yaml ;;
+    consul-*) want=mdt-consul.yaml ;;
     *) want=mdt.yaml ;;
   esac
   other=$([[ $want == mdt.yaml ]] && echo mdt-consul.yaml || echo mdt.yaml)

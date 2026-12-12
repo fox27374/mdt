@@ -148,7 +148,7 @@ def consul_body(mdt, cfg):
 
 
 def otel_config(text):
-    # Host metrics: the receiver reads the host through a /hostfs mount the k8s overlay does not have.
+    # Host metrics: the receiver reads the host through a /hostfs mount the k8s tree does not have.
     text = sub(text, r"^  hostmetrics:\n(?:    [^\n]*\n)+", "", "hostmetrics receiver", 1)
     text = sub(text, r"receivers: \[prometheus/gnmic, hostmetrics\]", "receivers: [prometheus/gnmic]", "metrics pipeline", 1)
     if "hostmetrics" in text or "hostfs" in text:
