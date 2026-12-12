@@ -63,7 +63,7 @@ func TestParseTargetsIntervalFormats(t *testing.T) {
 		"test-target-1": {
 			"config": {
 				"name": "test-target-1",
-				"address": "172.24.80.240:57400",
+				"address": "192.0.2.10:57400",
 				"subscriptions": ["sub1"]
 			},
 			"subscriptions": {
@@ -91,7 +91,7 @@ func TestParseTargetsIntervalFormats(t *testing.T) {
 		"test-target-2": {
 			"config": {
 				"name": "test-target-2",
-				"address": "172.24.80.241:57400",
+				"address": "192.0.2.41:57400",
 				"subscriptions": ["sub2"]
 			},
 			"subscriptions": {
@@ -121,7 +121,7 @@ func TestParseTargetsNoInterval(t *testing.T) {
 		"test-target-3": {
 			"config": {
 				"name": "test-target-3",
-				"address": "172.24.80.242:57400",
+				"address": "192.0.2.42:57400",
 				"subscriptions": ["sub3"]
 			},
 			"subscriptions": {

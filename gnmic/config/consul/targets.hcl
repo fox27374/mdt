@@ -1,50 +1,48 @@
 # Consul service definitions = gnmic targets (loader: type: consul in mdt-consul.yaml). No secrets.
+# Example devices (RFC 5737 addresses, site1/site2 names): replace with your own, one block per device.
 # One `services` block per device (`services`, not `service`: consul allows a single `service` block per file):
 #   name    = the group (consul service name): profile and credential set, config/consul-groups.yaml
-#   id      = the gnmic target name (must be unique)
+#   id      = the gnmic target name (must be unique, lowercase: the consul loader does not lowercase it)
 #   address, port = the gNMI endpoint
-#   meta    = site and mgmt_ip, which become the event-tags (Splunk Site, mgmt_ip label)
+#   meta    = site, which becomes the event-tags site (Splunk Site). Set it by hand: the consul loader has no
+#             string functions, so it cannot apply the hostname rule of netbox-targets.tmpl (first dash of the name).
 # Apply: podman exec consul consul reload (scripts/gnmic-deploy does it when this file changed).
 services {
   name = "gnmi-iosxe"
-  id = "ibk-lab-sw98"
-  address = "172.24.80.240"
+  id = "site1-sw01"
+  address = "192.0.2.11"
   port = 57400
   meta = {
-    site = "ibk-lab"
-    mgmt_ip = "172.24.80.240"
+    site = "site1"
   }
 }
 
 services {
   name = "gnmi-iosxe"
-  id = "ibk-lab-sw99"
-  address = "172.24.80.244"
+  id = "site1-sw02"
+  address = "192.0.2.12"
   port = 57400
   meta = {
-    site = "ibk-lab"
-    mgmt_ip = "172.24.80.244"
+    site = "site1"
   }
 }
 
 services {
   name = "gnmi-iosxe"
-  id = "ibk-lab-sw03"
-  address = "172.24.80.251"
+  id = "site2-sw01"
+  address = "192.0.2.21"
   port = 57400
   meta = {
-    site = "ibk-lab"
-    mgmt_ip = "172.24.80.251"
+    site = "site2"
   }
 }
 
 services {
   name = "gnmi-panos"
-  id = "Lab-IBK-PA560-1"
-  address = "172.24.88.156"
+  id = "site1-fw01"
+  address = "192.0.2.31"
   port = 9339
   meta = {
-    site = "ibk-lab"
-    mgmt_ip = "172.24.88.156"
+    site = "site1"
   }
 }

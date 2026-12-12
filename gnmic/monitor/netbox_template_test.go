@@ -10,7 +10,7 @@ import (
 )
 
 // renderNetBoxTemplate renders the gnmic loader template on a NetBox device list, with the gnmic template
-// functions the template uses (split, fromJSON) as gnmic implements them; gnmic's fromJSON marshals (its toJSON parses).
+// functions the template uses (split, toLower, fromJSON) as gnmic implements them; gnmic's fromJSON marshals (its toJSON parses).
 func renderNetBoxTemplate(t *testing.T, fixture string) string {
 	t.Helper()
 	data, err := os.ReadFile(fixture)
@@ -23,6 +23,7 @@ func renderNetBoxTemplate(t *testing.T, fixture string) string {
 	}
 	tmpl, err := template.New("netbox-targets.tmpl").Funcs(template.FuncMap{
 		"split":    strings.Split,
+		"toLower":  strings.ToLower,
 		"fromJSON": func(v interface{}) string { b, _ := json.Marshal(v); return string(b) },
 	}).ParseFiles("../config/netbox-targets.tmpl")
 	if err != nil {
@@ -43,29 +44,31 @@ func TestNetBoxTemplateTargets(t *testing.T) {
 		t.Fatalf("output is not valid JSON: %v\n%s", err, out)
 	}
 
-	// Skipped: ibk-lab-spare01 (no primary_ip4), ibk-lab-noprofile01 (no telemetry_profile).
-	if len(targets) != 8 {
-		t.Fatalf("expected 8 targets, got %d: %v", len(targets), targets)
+	// Skipped: site1-spare01 (no primary_ip4), site1-noprofile01 (no telemetry_profile).
+	if len(targets) != 9 {
+		t.Fatalf("expected 9 targets, got %d: %v", len(targets), targets)
 	}
-	for _, skipped := range []string{"ibk-lab-spare01", "ibk-lab-noprofile01"} {
+	for _, skipped := range []string{"site1-spare01", "site1-noprofile01"} {
 		if _, ok := targets[skipped]; ok {
 			t.Errorf("%s must be skipped", skipped)
 		}
 	}
 
-	// Address, site (nts-innsbruck-lab -> ibk-lab; telemetry_site overrides), mgmt_ip and subscription count per profile.
+	// Target name lowercased (Site1-FW01, C9800-CL-161). Site: the name up to its first dash, telemetry_site overrides,
+	// no dash and no telemetry_site: no site tag. The address and subscription count depend on the profile.
 	cases := []struct {
-		name, address, site, mgmtIP string
-		subs                        int
+		name, address, site string
+		subs                int
 	}{
-		{"ibk-lab-sw98", "172.24.80.240:57400", "ibk-lab", "172.24.80.240", 10},
-		{"ibk-lab-border01", "172.24.80.231:57400", "ibk-lab", "172.24.80.231", 10},
-		{"ibk-lab-edge01", "10.20.0.40:57400", "ibk-lab", "10.20.0.40", 10},
-		{"ntsnxsw01", "172.24.80.195:57400", "ibk-lab", "172.24.80.195", 10},
-		{"ibk-lab-ewlc01", "172.24.89.147:57400", "ibk-lab", "172.24.89.147", 7},
-		{"Lab-IBK-PA560-1", "172.24.88.156:9339", "ibk-lab", "172.24.88.156", 9},
-		{"nk-home-ewlc01", "172.24.88.161:57400", "nk-home", "172.24.88.161", 7},
-		{"C9800-CL-161", "172.24.88.162:57400", "nk-home", "172.24.88.162", 7},
+		{"site1-sw98", "192.0.2.10:57400", "site1", 10},
+		{"site1-border01", "192.0.2.31:57400", "site1", 10},
+		{"site1-edge01", "192.0.2.40:57400", "site1", 10},
+		{"site1-nxsw01", "192.0.2.95:57400", "site1", 10},
+		{"site1-ewlc01", "192.0.2.147:57400", "site1", 7},
+		{"site1-fw01", "192.0.2.156:9339", "site1", 9},
+		{"site2-ewlc01", "192.0.2.161:57400", "site2", 7},
+		{"c9800-cl-161", "192.0.2.162:57400", "site2", 7},
+		{"core01", "192.0.2.99:57400", "", 10},
 	}
 	for _, c := range cases {
 		tgt, ok := targets[c.name]
@@ -80,8 +83,12 @@ func TestNetBoxTemplateTargets(t *testing.T) {
 			t.Errorf("%s: address %v, want %s", c.name, tgt["address"], c.address)
 		}
 		tags := tgt["event-tags"].(map[string]interface{})
-		if tags["site"] != c.site || tags["mgmt_ip"] != c.mgmtIP {
-			t.Errorf("%s: event-tags %v", c.name, tags)
+		if c.site == "" {
+			if len(tags) != 0 {
+				t.Errorf("%s: event-tags %v, want none (no site)", c.name, tags)
+			}
+		} else if len(tags) != 1 || tags["site"] != c.site {
+			t.Errorf("%s: event-tags %v, want only site %s", c.name, tags, c.site)
 		}
 		if subs := tgt["subscriptions"].([]interface{}); len(subs) != c.subs {
 			t.Errorf("%s: %d subscriptions, want %d", c.name, len(subs), c.subs)
@@ -89,17 +96,17 @@ func TestNetBoxTemplateTargets(t *testing.T) {
 	}
 
 	// Per-profile extra fields.
-	pa := targets["Lab-IBK-PA560-1"]
+	pa := targets["site1-fw01"]
 	if pa["username"] != "${FW_USERNAME}" || pa["password"] != "${FW_PASSWORD}" {
 		t.Errorf("panos credentials: %v / %v", pa["username"], pa["password"])
 	}
-	nx := targets["ntsnxsw01"]
+	nx := targets["site1-nxsw01"]
 	if _, ok := nx["tls-ca"]; ok || nx["skip-verify"] != true {
 		t.Errorf("nxos tls fields: tls-ca %v / skip-verify %v, want none / true", nx["tls-ca"], nx["skip-verify"])
 	}
 
 	// Switches carry the SWITCH credential set (the profile default), as ${SWITCH_*} for gnmic to expand.
-	if sw := targets["ibk-lab-sw98"]; sw["username"] != "${SWITCH_USERNAME}" || sw["password"] != "${SWITCH_PASSWORD}" {
+	if sw := targets["site1-sw98"]; sw["username"] != "${SWITCH_USERNAME}" || sw["password"] != "${SWITCH_PASSWORD}" {
 		t.Errorf("switch credentials: %v / %v", sw["username"], sw["password"])
 	}
 }

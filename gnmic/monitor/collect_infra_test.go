@@ -451,11 +451,11 @@ func TestParseLocksLiveFixture(t *testing.T) {
 	if len(locks) != 14 {
 		t.Fatalf("got %d locks, want 14", len(locks))
 	}
-	if locks["ibk-lab-border01"] != "gnmic-1" {
-		t.Errorf("ibk-lab-border01 holder = %q, want gnmic-1", locks["ibk-lab-border01"])
+	if locks["site1-border01"] != "gnmic-1" {
+		t.Errorf("site1-border01 holder = %q, want gnmic-1", locks["site1-border01"])
 	}
-	if locks["ibk-lab-sw98"] != "gnmic-2" {
-		t.Errorf("ibk-lab-sw98 holder = %q, want gnmic-2", locks["ibk-lab-sw98"])
+	if locks["site1-sw98"] != "gnmic-2" {
+		t.Errorf("site1-sw98 holder = %q, want gnmic-2", locks["site1-sw98"])
 	}
 }
 

@@ -111,8 +111,8 @@ type SubConfig struct {
 }
 
 type TargetConfig struct {
-	Name    string // configured target name, e.g. "ibk-lab-sw98"; empty if none
-	Address string // e.g. "172.24.80.240:57400"
+	Name    string // configured target name, e.g. "site1-sw98"; empty if none
+	Address string // e.g. "192.0.2.10:57400"
 	Owner   string // collector name that owns the target, e.g. "gnmic-1"; empty if unknown
 	Subs    []SubConfig
 }

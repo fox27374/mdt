@@ -7,7 +7,7 @@
 #
 # Run on the container host:  scripts/mdthost 'scripts/dialout-apply [switch ...]'   (default: all switches)
 # For a switch with gNMI closed (cli_switches in dialout-iosxe.yaml), print its CLI instead and configure it by hand:
-#   scripts/dialout-apply --cli grz-labor-sw8
+#   scripts/dialout-apply --cli site2-sw01
 import json, re, socket, subprocess, sys, yaml
 
 cfg = yaml.safe_load(open("gnmic/config/dialout-iosxe.yaml"))

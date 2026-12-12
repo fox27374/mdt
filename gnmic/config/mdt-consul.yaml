@@ -31,7 +31,7 @@ clustering:
 # Targets from consul (loader: type: consul). One consul service per group in gnmic/config/consul-groups.yaml
 # (profile: port, subscriptions and extra fields; credentials: the group's env set). Device registrations are in
 # gnmic/config/consul/targets.hcl: the service id is the target name, address:port is the gNMI endpoint,
-# meta site and mgmt_ip become the event-tags. Reloaded by `consul reload`, no gnmic restart.
+# meta site becomes the event-tags site (set it explicitly: the consul loader has no string funcs for the name rule). Reloaded by `consul reload`, no gnmic restart.
 loader:
   type: consul
   address: consul:8500
@@ -53,7 +53,6 @@ loader:
           - "xe_inventory"
         event-tags:
           site: "{{ .Meta.site }}"
-          mgmt_ip: "{{ .Meta.mgmt_ip }}"
     - name: "gnmi-nxos"
       config:
         username: "${SWITCH_USERNAME}"
@@ -72,7 +71,6 @@ loader:
           - "nx_lag_info"
         event-tags:
           site: "{{ .Meta.site }}"
-          mgmt_ip: "{{ .Meta.mgmt_ip }}"
     - name: "gnmi-wlc"
       config:
         username: "${SWITCH_USERNAME}"
@@ -87,7 +85,6 @@ loader:
           - "wl_client_roam"
         event-tags:
           site: "{{ .Meta.site }}"
-          mgmt_ip: "{{ .Meta.mgmt_ip }}"
     - name: "gnmi-panos"
       config:
         username: "${FW_USERNAME}"
@@ -104,7 +101,6 @@ loader:
           - "panos_xml_license"
         event-tags:
           site: "{{ .Meta.site }}"
-          mgmt_ip: "{{ .Meta.mgmt_ip }}"
 
 ###################################
 # Subscriptions

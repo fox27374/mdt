@@ -33,7 +33,8 @@ clustering:
 # Never list a device in both a static block and NetBox.
 loader:
   type: http
-  url: "https://netbox.ntslab.loc/api/dcim/devices/?tag=monitoring&status=active&limit=1000"
+  # NETBOX_URL (gnmic_env): the NetBox base URL, e.g. https://netbox.example.com. Required.
+  url: "${NETBOX_URL}/api/dcim/devices/?tag=monitoring&status=active&limit=1000"
   token: "${NETBOX_TOKEN}"
   auth-scheme: Bearer
   interval: 5m
@@ -41,7 +42,7 @@ loader:
   template-file: /app/config/netbox-targets.tmpl
   expand-env: true
   tls:
-    # the NetBox certificate does not match netbox.ntslab.loc (curl: no alternative certificate subject name matches)
+    # Set to false once the NetBox certificate matches the host in NETBOX_URL.
     skip-verify: true
 
 ###################################

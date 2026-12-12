@@ -16,7 +16,8 @@ lock) and gnmic-output. On one node all pods still run, so a crash of one pod is
   kubectl -n mdt create secret generic otel-env --from-env-file=gnmic/otel_env
   ```
 
-  `otel-env` is needed only while the otel component is included.
+  `otel-env` is needed only while the otel component is included. `gnmic-env` keys: see `gnmic/gnmic_env.template`
+  (with the NetBox loader: `NETBOX_URL` and `NETBOX_TOKEN`).
 
 ## Deploy
 
@@ -57,7 +58,7 @@ NetBox is the default (`loader: type: http` in `gnmic/config/mdt.yaml`). Without
 the consul loader (`mdt-consul.yaml`), from Consul service definitions:
 
 - Devices: `gnmic/config/consul/targets.hcl`, one `services` block per device. `name` is the group, `id` the target name,
-  `address`/`port` the gNMI endpoint, `meta` the `site` and `mgmt_ip` event-tags.
+  `address`/`port` the gNMI endpoint, `meta` the `site` event-tag (set by hand; the NetBox rule does not apply here).
 - Groups: `gnmic/config/consul-groups.yaml`. A group is a consul service name (`gnmi-iosxe`, ...) with its telemetry profile
   (port, subscriptions) and credential set.
 - Credentials: `<SET>_USERNAME` and `<SET>_PASSWORD` per set (`SWITCH`, `FW`), the same keys as `gnmic_env`. They go into

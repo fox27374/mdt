@@ -13,7 +13,7 @@ import (
 // parseTargets turns the body of GET /api/v1/targets into TargetConfig values owned by `owner`.
 // Follow the real shape documented in testdata/README.md and visible in the fixtures.
 // Name: the target's configured name, or its address if it has no name.
-// Address: the target's address (the key / config address field, e.g. "172.24.80.240:57400").
+// Address: the target's address (the key / config address field, e.g. "192.0.2.10:57400").
 // Owner: `owner`. Subs: one SubConfig per subscription, with Interval parsed from sample-interval.
 // sample-interval may be a JSON number (nanoseconds, the Go default) or a duration string like "30s":
 // accept both. A subscription without a sample-interval gets Interval 10s (gnmic's default).

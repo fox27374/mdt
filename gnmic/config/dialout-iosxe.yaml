@@ -5,21 +5,21 @@
 # cover more leaves than its gnmic counterpart; otel.yaml filter/cisco keeps only the ones used.
 
 receiver:  # also the syslog host. A name is resolved when dialout-apply runs (16.12 takes only an IP): re-run it if the IP changes.
-  address: grpc.ntslab.loc
+  address: grpc.example.com
   port: 57000
 
-dns: [10.62.0.10, 10.62.0.11]  # ip name-server (global, no VRF): replaces the switch's list
+dns: [192.0.2.53, 192.0.2.54]  # ip name-server (global, no VRF): replaces the switch's list
 
 switches:  # name: address (gNMI, insecure, port 57400). The name is the hostname: otel.yaml site is the part before its first dash. cli_switches: keep in step.
-  ibk-lab-sw11: 172.24.80.243
-  ibk-lab-sw12: 172.24.80.242
-  ibk-lab-sw13: 172.24.80.241
-  ibk-lab-seminar: 172.24.80.238  # WS-C3850-24P, 16.12
+  site1-sw11: 192.0.2.43
+  site1-sw12: 192.0.2.42
+  site1-sw13: 192.0.2.41
+  site1-seminar: 192.0.2.38  # WS-C3850-24P, 16.12
 
 # Dial-out switches with gNMI closed: configured by hand from `scripts/dialout-apply --cli <name>` (prints the CLI).
 # Not in switches, so a plain dialout-apply run never tries them.
 cli_switches:  # name: address
-  grz-labor-sw8: 172.20.80.8  # C9200CX-12P-2X2G, IOS-XE 17.x
+  site2-sw01: 192.0.2.8  # C9200CX-12P-2X2G, IOS-XE 17.x
 
 subscriptions:
   - {id: 57001, gnmic: xe_cpu_stats, period: 60, xpath: /process-cpu-ios-xe-oper:cpu-usage/cpu-utilization/one-minute}
