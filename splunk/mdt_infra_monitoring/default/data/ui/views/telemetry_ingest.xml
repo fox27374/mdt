@@ -14,7 +14,7 @@
    },
    "options": {
     "token": "site",
-    "defaultValue": "ibk-lab",
+    "defaultValue": "*",
     "items": ">frame(label, value) | objects()"
    },
    "context": {

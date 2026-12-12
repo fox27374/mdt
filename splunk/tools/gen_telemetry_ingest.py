@@ -163,7 +163,7 @@ viz = {
 
 inputs = {
     "input_site": {"type": "input.dropdown", "title": "Site", "dataSources": {"primary": "ds_sites"},
-                   "options": {"token": "site", "defaultValue": "ibk-lab", "items": ">frame(label, value) | objects()"},
+                   "options": {"token": "site", "defaultValue": "*", "items": ">frame(label, value) | objects()"},
                    "context": {"label": ">primary | seriesByName(\"label\") | renameSeries(\"label\")",
                                "value": ">primary | seriesByName(\"value\") | renameSeries(\"value\")"}},
     "input_device": {"type": "input.dropdown", "title": "Device", "dataSources": {"primary": "ds_dev_list"},

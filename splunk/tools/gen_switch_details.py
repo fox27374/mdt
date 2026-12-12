@@ -12,7 +12,7 @@ slots = (f"{phys} | rex field=interface \"^\\D+(?<path>\\d+(/\\d+)+)\" "
 
 # Base searches run once; chains post-process their results.
 bases = {
-    "ds_sites": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label",
+    "ds_sites": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label | append [| makeresults | eval label=\"All sites\", value=\"*\"] | fields label value",
     "ds_nodes": "`mdt_nodes($global_time.earliest$, $site$)`",
     # Every interface with state, CDP neighbour and learned MACs; chains filter to front-panel ports.
     "ds_status": f"`mdt_if_status({N}, $site$)` | join type=left node interface [`mdt_cdp({N}, $site$)` "
@@ -31,11 +31,6 @@ bases = {
     "ds_rates": f"`mdt_if_counters({N},*, $site$)` {phys} | `mdt_if_rates` "
                 f"| join type=left node interface [`mdt_if_status({N}, $site$)` | fields node interface speed] "
                 f"| eval util=round(max(in_bps, out_bps) / speed * 100, 4)",
-    # Address the switch is polled on (gnmic event-tags / otel.yaml mgmt_ip label), latest value in the last hour.
-    # Fallback: the address its CDP neighbours report, for a switch that sends no telemetry (sw03).
-    "ds_ip": f"| mstats latest(_value) WHERE `mdt_metrics_index` metric_name=* extracted_source=\"{N}\" mgmt_ip=* earliest=-1h BY mgmt_ip "
-             f"| fields mgmt_ip | append [`mdt_cdp(*, $site$)` | where neighbour=lower(\"{N}\") AND ip!=\"\" | eval mgmt_ip=ip | fields mgmt_ip] "
-             "| head 1",
     # Tiles: one value per 5 minutes over the range; the tile shows the last one big, the rest as a sparkline.
     "ds_cpu": f"`mdt_cpu({N}, $site$)` | timechart span=5m avg(cpu) as cpu | where isnotnull(cpu) | eval cpu=round(cpu, 0)",
     "ds_mem": f"`mdt_mem({N}, $site$)` | timechart span=5m avg(mem) as mem | where isnotnull(mem) | eval mem=round(mem, 0)",
@@ -158,8 +153,6 @@ viz = {
                   "eventHandlers": open_port("$click.value$")},
     "viz_nodata": {"type": "splunk.table", "dataSources": {"primary": "ds_nodata"}, "options": {},
                    "containerOptions": {"visibility": {"hideWhenNoData": True}}},
-    "viz_ip": {"type": "splunk.singlevalue", "title": "Management IP", "dataSources": {"primary": "ds_ip"},
-               "options": {"majorColor": "#708794", "majorFontSize": 36}},
     "viz_cpu": pct_tile("CPU", "ds_cpu", "cpu"),
     "viz_mem": pct_tile("Memory", "ds_mem", "mem"),
     "viz_poe": {**pct_tile("PoE drawn (of PoE capacity)", "ds_poe_pct", "pct"), "containerOptions": {"visibility": {"hideWhenNoData": True}}},
@@ -181,7 +174,7 @@ viz = {
 
 inputs = {
     "input_site": {"type": "input.dropdown", "title": "Site", "dataSources": {"primary": "ds_sites"},
-                   "options": {"token": "site", "defaultValue": "ibk-lab", "items": ">frame(label, value) | objects()"},
+                   "options": {"token": "site", "defaultValue": "*", "items": ">frame(label, value) | objects()"},
                    "context": {"label": ">primary | seriesByName(\"label\") | renameSeries(\"label\")",
                                "value": ">primary | seriesByName(\"value\") | renameSeries(\"value\")"}},
     "input_time": {"type": "input.timerange", "title": "Time range",
@@ -196,8 +189,8 @@ inputs = {
 rows = [  # (item, x, y, w, h)
     ("viz_nodata", 0, 0, 1440, 80),
     ("viz_ports", 0, 80, 1440, 200),
-    ("viz_ip", 0, 280, 288, 200), ("viz_cpu", 288, 280, 288, 200), ("viz_mem", 576, 280, 288, 200), ("viz_poe", 864, 280, 288, 200),
-    ("viz_ports_up", 1152, 280, 288, 200),
+    ("viz_cpu", 0, 280, 360, 200), ("viz_mem", 360, 280, 360, 200), ("viz_poe", 720, 280, 360, 200),
+    ("viz_ports_up", 1080, 280, 360, 200),
     ("viz_top_util", 0, 480, 720, 260), ("viz_top_errors", 720, 480, 720, 260),
     ("viz_throughput", 0, 740, 720, 320), ("viz_errors", 720, 740, 720, 320),
     ("viz_ifaces", 0, 1060, 940, 480), ("viz_mac", 940, 1060, 500, 480),
