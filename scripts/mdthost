@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run a command on the container test host (kof-ibk-debian4) inside a fresh copy of this repo.
+# Run a command on the container host inside a fresh copy of this repo.
 # The test environment is only reachable from that host, so containers for this repo run there.
 #
 #   scripts/mdthost '<command>'     e.g. scripts/mdthost 'bash gnmic/config/testdata/panos_xml/check.sh'
@@ -9,9 +9,9 @@
 # The command runs in the repo root of the copy (/home/claude/work/mdt) with HOME=/home/claude
 # (the real home; podman storage lives there). gnmic/gnmic_env is copied host-side from /opt/gnmic/gnmic_env.
 # gnmic/otel_env (Splunk HEC token for otel-collector) is copied from /home/claude/mdt/gnmic/otel_env if it exists.
-# Env: MDTHOST (default claude@172.24.89.69), MDTHOST_PASS (optional, else ssh keys are used).
+# Env: MDTHOST (required, user@host of the container host), MDTHOST_PASS (optional, else ssh keys are used).
 set -euo pipefail
-host=${MDTHOST:-claude@172.24.89.69}
+host=${MDTHOST:?set MDTHOST=user@host of the container host}
 dir=/home/claude/work/mdt
 ssh_cmd=(ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new "$host")
 if [ -n "${MDTHOST_PASS:-}" ]; then

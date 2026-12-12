@@ -28,7 +28,7 @@ The built visualization bundle is committed, so installing needs no Node.js.
 
 ## Dashboards
 
-Lab names, addresses and MACs are blurred in the screenshots.
+Names, addresses and MACs are blurred in the screenshots.
 
 **Network Overview**: the topology from CDP, links coloured by port health (green ok, yellow MTU/CRC errors, red duplex
 mismatch), click a node or link to drill down.
@@ -115,4 +115,4 @@ for example `core-sw*`). Writing needs the `power` or `admin` role.
 - `default/data/ui/views/network_overview.xml` is a classic (Simple XML) dashboard with no generator: edit it directly.
 - Macros: `default/macros.conf`. Their header comment explains the shapes.
 - Visualization: see [viz/README.md](viz/README.md) (`port_faceplate`).
-- Lab deploy over ssh: `scripts/splunk-deploy`. It is for the maintainer's lab host only.
+- Deploy over ssh: `scripts/splunk-deploy` (needs `SPLUNKHOST`, see the root README, Maintainer scripts).
