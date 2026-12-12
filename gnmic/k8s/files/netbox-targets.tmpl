@@ -34,16 +34,20 @@ keeps the last target list. An empty list would stop every target.
     {{- $port = 9339 -}}
     {{- $extra = `"username": "${FW_USERNAME}", "password": "${FW_PASSWORD}", ` -}}
   {{- end -}}
-  {{- $site := .site.slug -}}
-  {{- if eq $site "nts-innsbruck-lab" -}}{{- $site = "ibk-lab" -}}{{- end -}}
-  {{- /* telemetry_site (device text field) overrides the site, e.g. a WLC in Innsbruck serving nk-home */ -}}
+  {{- $name := .name | toLower -}}
+  {{- /* site = the lowercased name up to its first dash (site1-sw01 -> site1). No dash: no site tag here (the template
+         cannot read env); the default-site processor in mdt.yaml sets the default. */ -}}
+  {{- $parts := split $name "-" -}}
+  {{- $site := "" -}}
+  {{- if gt (len $parts) 1 -}}{{- $site = index $parts 0 -}}{{- end -}}
+  {{- /* telemetry_site (device text field) overrides the site, e.g. a WLC serving a second site */ -}}
   {{- with .custom_fields -}}{{- with .telemetry_site -}}{{- $site = . -}}{{- end -}}{{- end -}}
   {{- if and $ip $subs -}}
     {{- if $first -}}{{- $first = false -}}{{- "{" -}}{{- else -}},{{- end }}
-    {{ .name | fromJSON }}: {
-      "name": {{ .name | fromJSON }},
+    {{ $name | fromJSON }}: {
+      "name": {{ $name | fromJSON }},
       "address": {{ printf "%s:%d" $ip $port | fromJSON }},
-      {{ $extra }}"event-tags": {"site": {{ $site | fromJSON }}, "mgmt_ip": {{ $ip | fromJSON }}},
+      {{ $extra }}"event-tags": {{ if $site }}{"site": {{ $site | fromJSON }}}{{ else }}{}{{ end }},
       "subscriptions": [{{ $subs }}]
     }
   {{- end -}}

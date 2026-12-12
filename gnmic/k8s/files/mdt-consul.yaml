@@ -31,7 +31,7 @@ clustering:
 # Targets from consul (loader: type: consul). One consul service per group in gnmic/config/consul-groups.yaml
 # (profile: port, subscriptions and extra fields; credentials: the group's env set). Device registrations are in
 # gnmic/config/consul/targets.hcl: the service id is the target name, address:port is the gNMI endpoint,
-# meta site and mgmt_ip become the event-tags. Reloaded by `consul reload`, no gnmic restart.
+# meta site becomes the event-tags site (set it explicitly: the consul loader has no string funcs for the name rule). Reloaded by `consul reload`, no gnmic restart.
 loader:
   type: consul
   address: consul:8500
@@ -53,7 +53,6 @@ loader:
           - "xe_inventory"
         event-tags:
           site: "{{ .Meta.site }}"
-          mgmt_ip: "{{ .Meta.mgmt_ip }}"
     - name: "gnmi-nxos"
       config:
         username: "${SWITCH_USERNAME}"
@@ -72,7 +71,6 @@ loader:
           - "nx_lag_info"
         event-tags:
           site: "{{ .Meta.site }}"
-          mgmt_ip: "{{ .Meta.mgmt_ip }}"
     - name: "gnmi-wlc"
       config:
         username: "${SWITCH_USERNAME}"
@@ -87,7 +85,6 @@ loader:
           - "wl_client_roam"
         event-tags:
           site: "{{ .Meta.site }}"
-          mgmt_ip: "{{ .Meta.mgmt_ip }}"
     - name: "gnmi-panos"
       config:
         username: "${FW_USERNAME}"
@@ -104,7 +101,6 @@ loader:
           - "panos_xml_license"
         event-tags:
           site: "{{ .Meta.site }}"
-          mgmt_ip: "{{ .Meta.mgmt_ip }}"
 
 ###################################
 # Subscriptions
@@ -619,6 +615,16 @@ processors:
     event-drop:
       condition: '.tags["subscription-name"] == "xe_mac_info" and (.values | to_entries | any(.value == "CPU"))'
 
+  # Site of a target without one (no dash in its name, no site override from the loader). Last in the nats output chain,
+  # so every event has a site tag when it leaves gnmic. Targets with a site keep it.
+  # shortcut: gnmic 0.50 processors see no environment ($ENV and env are empty, ${VAR} is not expanded), so the default is
+  # fixed "default" and MDT_DEFAULT_SITE is read by the otel collector only (config/otel.yaml). Upgrade: read the env here
+  # once gnmic exposes it.
+  default-site:
+    event-jq:
+      expression: |
+        .[] | .tags.site //= "default"
+
   # Ports that are not members, and VLAN leaves not set, come as empty strings or lists: no series for them.
   drop-xe-lag-empty:
     event-drop:
@@ -868,4 +874,5 @@ outputs:
       - trim-xe-inventory
       - panos-xmlapi
       - rename-metrics
+      - default-site
 

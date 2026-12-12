@@ -183,9 +183,9 @@ func TestParseMetricsResponses(t *testing.T) {
 		source, sub string
 		want        uint64
 	}{
-		{"ibk-lab-sw99", "xe_if_info", 9},
-		{"Lab-IBK-PA560-2", "nx_if_info", 6},
-		{"ibk-lab-sw99", "xe_lag_info", 0}, // not in the fixture: absent reads as 0
+		{"site1-sw99", "xe_if_info", 9},
+		{"Site1-FW02", "nx_if_info", 6},
+		{"site1-sw99", "xe_lag_info", 0}, // not in the fixture: absent reads as 0
 	}
 	for _, tt := range tests {
 		if got := responses[tt.source][tt.sub]; got != tt.want {

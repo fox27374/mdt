@@ -49,16 +49,20 @@ keeps the last target list. An empty list would stop every target.
   {{- $subs := "" -}}
   {{- $extra := "" -}}
 """
-TMPL_TAIL = """  {{- $site := .site.slug -}}
-  {{- if eq $site "nts-innsbruck-lab" -}}{{- $site = "ibk-lab" -}}{{- end -}}
-  {{- /* telemetry_site (device text field) overrides the site, e.g. a WLC in Innsbruck serving nk-home */ -}}
+TMPL_TAIL = """  {{- $name := .name | toLower -}}
+  {{- /* site = the lowercased name up to its first dash (site1-sw01 -> site1). No dash: no site tag here (the template
+         cannot read env); the default-site processor in mdt.yaml sets the default. */ -}}
+  {{- $parts := split $name "-" -}}
+  {{- $site := "" -}}
+  {{- if gt (len $parts) 1 -}}{{- $site = index $parts 0 -}}{{- end -}}
+  {{- /* telemetry_site (device text field) overrides the site, e.g. a WLC serving a second site */ -}}
   {{- with .custom_fields -}}{{- with .telemetry_site -}}{{- $site = . -}}{{- end -}}{{- end -}}
   {{- if and $ip $subs -}}
     {{- if $first -}}{{- $first = false -}}{{- "{" -}}{{- else -}},{{- end }}
-    {{ .name | fromJSON }}: {
-      "name": {{ .name | fromJSON }},
+    {{ $name | fromJSON }}: {
+      "name": {{ $name | fromJSON }},
       "address": {{ printf "%s:%d" $ip $port | fromJSON }},
-      {{ $extra }}"event-tags": {"site": {{ $site | fromJSON }}, "mgmt_ip": {{ $ip | fromJSON }}},
+      {{ $extra }}"event-tags": {{ if $site }}{"site": {{ $site | fromJSON }}}{{ else }}{}{{ end }},
       "subscriptions": [{{ $subs }}]
     }
   {{- end -}}
@@ -70,7 +74,7 @@ TMPL_TAIL = """  {{- $site := .site.slug -}}
 CONSUL_COMMENT = """# Targets from consul (loader: type: consul). One consul service per group in gnmic/config/consul-groups.yaml
 # (profile: port, subscriptions and extra fields; credentials: the group's env set). Device registrations are in
 # gnmic/config/consul/targets.hcl: the service id is the target name, address:port is the gNMI endpoint,
-# meta site and mgmt_ip become the event-tags. Reloaded by `consul reload`, no gnmic restart.
+# meta site becomes the event-tags site (set it explicitly: the consul loader has no string funcs for the name rule). Reloaded by `consul reload`, no gnmic restart.
 """
 
 
@@ -139,7 +143,7 @@ def consul_body(mdt, cfg):
                   '        username: "${%s_USERNAME}"' % cred, '        password: "${%s_PASSWORD}"' % cred]
         lines += ["        %s: %s" % (json.dumps(k), json.dumps(v)) for k, v in p["extra"].items()]
         lines += ["        subscriptions:"] + ["          - %s" % json.dumps(s) for s in p["subscriptions"]]
-        lines += ["        event-tags:", '          site: "{{ .Meta.site }}"', '          mgmt_ip: "{{ .Meta.mgmt_ip }}"']
+        lines += ["        event-tags:", '          site: "{{ .Meta.site }}"']
     block = CONSUL_COMMENT + "\n".join(lines) + "\n"
     text = sub(mdt, r"^(?:#[^\n]*\n)*loader:\n(?:[ ]+[^\n]*\n)+", lambda m: block, "NetBox loader block", 1)
     if re.search(r"netbox", text, re.I):

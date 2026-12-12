@@ -3,9 +3,8 @@
     "name": "panos_xml_system",
     "timestamp": 1795518949000000000,
     "tags": {
-      "mgmt_ip": "172.24.88.157",
-      "site": "ibk-lab",
-      "source": "172.24.88.157:9339",
+      "site": "site1",
+      "source": "192.0.2.157:9339",
       "subscription-name": "panos_xml_system"
     },
     "values": {

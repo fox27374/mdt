@@ -1,0 +1,1 @@
+[{"name":"xe_cpu_stats","timestamp":1795518946000000000,"tags":{"source":"site1-sw01:57400","subscription-name":"xe_cpu_stats","site":"site1"},"values":{"one-minute":1}},{"name":"xe_cpu_stats","timestamp":1795518946000000000,"tags":{"source":"core01:57400","subscription-name":"xe_cpu_stats"},"values":{"one-minute":2}}]

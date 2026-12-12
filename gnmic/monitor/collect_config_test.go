@@ -10,7 +10,7 @@ import (
 func TestParseConfigInlineYAML(t *testing.T) {
 	yaml := `
 targets:
-  172.24.88.157:9339:
+  192.0.2.157:9339:
     name: "test-fw"
     subscriptions:
       - sub-with-interval
@@ -37,8 +37,8 @@ subscriptions:
 	if target.Name != "test-fw" {
 		t.Errorf("expected Name 'test-fw', got %q", target.Name)
 	}
-	if target.Address != "172.24.88.157:9339" {
-		t.Errorf("expected Address '172.24.88.157:9339', got %q", target.Address)
+	if target.Address != "192.0.2.157:9339" {
+		t.Errorf("expected Address '192.0.2.157:9339', got %q", target.Address)
 	}
 	if target.Owner != "" {
 		t.Errorf("expected empty Owner, got %q", target.Owner)
@@ -115,7 +115,7 @@ invalid: yaml: content: [
 func TestParseConfigUnparsableSampleInterval(t *testing.T) {
 	yaml := `
 targets:
-  172.24.88.157:9339:
+  192.0.2.157:9339:
     subscriptions:
       - sub1
 
@@ -191,7 +191,7 @@ func TestRunConfig(t *testing.T) {
 	// Create a temporary file
 	yaml := `
 targets:
-  172.24.88.157:9339:
+  192.0.2.157:9339:
     name: "test-fw"
     subscriptions:
       - sub1
@@ -258,7 +258,7 @@ subscriptions:
 	tmpFile.Close()
 
 	st := NewStore(time.Now())
-	st.SetConfig("gnmic-1", []TargetConfig{{Name: "ibk-lab-sw98", Address: "172.24.80.240:57400", Owner: "gnmic-1",
+	st.SetConfig("gnmic-1", []TargetConfig{{Name: "site1-sw98", Address: "192.0.2.10:57400", Owner: "gnmic-1",
 		Subs: []SubConfig{{Name: "sub1", Interval: 30 * time.Second}}}})
 
 	// Cancelled context: RunConfig reads the file once and returns
@@ -270,7 +270,7 @@ subscriptions:
 	if len(cfg) != 1 {
 		t.Fatalf("expected 1 intended target from the collectors, got %d", len(cfg))
 	}
-	if tgt := cfg["ibk-lab-sw98"]; tgt.Owner != "" || tgt.Address != "172.24.80.240:57400" || len(tgt.Subs) != 1 {
+	if tgt := cfg["site1-sw98"]; tgt.Owner != "" || tgt.Address != "192.0.2.10:57400" || len(tgt.Subs) != 1 {
 		t.Errorf("unexpected intended target: %+v", tgt)
 	}
 }

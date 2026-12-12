@@ -18,45 +18,45 @@ gnmic_nats_output_number_of_nats_msgs_sent_success_total{publisher_id="nats",sub
 gnmic_nats_output_number_of_written_nats_bytes_total{publisher_id="nats",subject=""} 0
 # HELP gnmic_subscribe_number_of_failed_subscribe_request_messages_total Total number of failed subscribe requests
 # TYPE gnmic_subscribe_number_of_failed_subscribe_request_messages_total counter
-gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="ibk-lab-sw03",subscription="xe_cdp_info"} 29
-gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="ibk-lab-sw03",subscription="xe_cpu_stats"} 29
-gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="ibk-lab-sw03",subscription="xe_if_info"} 29
-gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="ibk-lab-sw03",subscription="xe_if_stats"} 29
-gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="ibk-lab-sw03",subscription="xe_mac_info"} 29
-gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="ibk-lab-sw03",subscription="xe_mem_stats"} 29
-gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="ibk-lab-sw03",subscription="xe_poe_stats"} 29
+gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="site1-sw03",subscription="xe_cdp_info"} 29
+gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="site1-sw03",subscription="xe_cpu_stats"} 29
+gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="site1-sw03",subscription="xe_if_info"} 29
+gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="site1-sw03",subscription="xe_if_stats"} 29
+gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="site1-sw03",subscription="xe_mac_info"} 29
+gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="site1-sw03",subscription="xe_mem_stats"} 29
+gnmic_subscribe_number_of_failed_subscribe_request_messages_total{source="site1-sw03",subscription="xe_poe_stats"} 29
 # HELP gnmic_subscribe_number_of_received_subscribe_response_messages_total Total number of received subscribe response messages
 # TYPE gnmic_subscribe_number_of_received_subscribe_response_messages_total counter
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ibk-lab-sw98",subscription="xe_cdp_info"} 9
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ibk-lab-sw98",subscription="xe_cpu_stats"} 7
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ibk-lab-sw98",subscription="xe_if_info"} 9
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ibk-lab-sw98",subscription="xe_if_stats"} 52
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ibk-lab-sw98",subscription="xe_mem_stats"} 6
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ibk-lab-sw98",subscription="xe_poe_stats"} 6
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw01",subscription="nx_cdp_info"} 7
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw01",subscription="nx_cpu_stats"} 7
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw01",subscription="nx_if_info"} 6
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw01",subscription="nx_if_stats"} 52
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw01",subscription="nx_mac_info"} 3
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw01",subscription="nx_mem_stats"} 3
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw02",subscription="nx_cdp_info"} 7
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw02",subscription="nx_cpu_stats"} 7
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw02",subscription="nx_if_info"} 6
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw02",subscription="nx_if_stats"} 52
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw02",subscription="nx_mac_info"} 3
-gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="ntsnxsw02",subscription="nx_mem_stats"} 3
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-sw98",subscription="xe_cdp_info"} 9
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-sw98",subscription="xe_cpu_stats"} 7
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-sw98",subscription="xe_if_info"} 9
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-sw98",subscription="xe_if_stats"} 52
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-sw98",subscription="xe_mem_stats"} 6
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-sw98",subscription="xe_poe_stats"} 6
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw01",subscription="nx_cdp_info"} 7
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw01",subscription="nx_cpu_stats"} 7
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw01",subscription="nx_if_info"} 6
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw01",subscription="nx_if_stats"} 52
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw01",subscription="nx_mac_info"} 3
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw01",subscription="nx_mem_stats"} 3
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw02",subscription="nx_cdp_info"} 7
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw02",subscription="nx_cpu_stats"} 7
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw02",subscription="nx_if_info"} 6
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw02",subscription="nx_if_stats"} 52
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw02",subscription="nx_mac_info"} 3
+gnmic_subscribe_number_of_received_subscribe_response_messages_total{source="site1-nxsw02",subscription="nx_mem_stats"} 3
 # HELP gnmic_target_connection_state The current gRPC connection state to the target. The value can be one of the following: 0(UNKNOWN), 1 (IDLE), 2 (CONNECTING), 3 (READY), 4 (TRANSIENT_FAILURE), or 5 (SHUTDOWN).
 # TYPE gnmic_target_connection_state gauge
-gnmic_target_connection_state{name="ibk-lab-sw03"} 4
-gnmic_target_connection_state{name="ibk-lab-sw98"} 3
-gnmic_target_connection_state{name="ntsnxsw01"} 3
-gnmic_target_connection_state{name="ntsnxsw02"} 3
+gnmic_target_connection_state{name="site1-sw03"} 4
+gnmic_target_connection_state{name="site1-sw98"} 3
+gnmic_target_connection_state{name="site1-nxsw01"} 3
+gnmic_target_connection_state{name="site1-nxsw02"} 3
 # HELP gnmic_target_up Has value 1 if the gNMI connection to the target is established; otherwise, 0.
 # TYPE gnmic_target_up gauge
-gnmic_target_up{name="ibk-lab-sw03"} 0
-gnmic_target_up{name="ibk-lab-sw98"} 1
-gnmic_target_up{name="ntsnxsw01"} 1
-gnmic_target_up{name="ntsnxsw02"} 1
+gnmic_target_up{name="site1-sw03"} 0
+gnmic_target_up{name="site1-sw98"} 1
+gnmic_target_up{name="site1-nxsw01"} 1
+gnmic_target_up{name="site1-nxsw02"} 1
 # HELP go_gc_duration_seconds A summary of the wall-time pause (stop-the-world) duration in garbage collection cycles.
 # TYPE go_gc_duration_seconds summary
 # HELP go_gc_gogc_percent Heap size target percentage configured by the user, otherwise 100. This value is set by the GOGC environment variable, and the runtime/debug.SetGCPercent function. Sourced from /gc/gogc:percent.
