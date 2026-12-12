@@ -6,6 +6,10 @@ resources:
   - nats.yaml
   - gnmic.yaml
   - gnmic-output.yaml
+replicas:
+  # Number of gnmic collector pods (the gnmic Deployment).
+  - name: gnmic
+    count: 2
 configMapGenerator:
   - name: gnmic-config
     files:

@@ -28,10 +28,10 @@ patches:
           name: targets
           configMap:
             name: consul-targets
-  # The gnmic StatefulSet. Args: ["subscribe", "--config", <path>].
+  # The gnmic Deployment. Args: ["subscribe", "--config", <path>].
   - target:
       group: apps
-      kind: StatefulSet
+      kind: Deployment
       name: gnmic
     patch: |-
       - op: replace

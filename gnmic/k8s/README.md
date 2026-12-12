@@ -2,8 +2,8 @@
 
 Kustomize version of the `compose.yaml` stack. Same configs as `gnmic/config/`, copied or derived by `generate`.
 
-Runs Consul, NATS, two gnmic StatefulSet pods (clustered, targets split over them through a Consul lock) and gnmic-output.
-On one node both pods still run, so a crash of one pod is covered; a node loss is not. The OpenTelemetry collector from
+Runs Consul, NATS, gnmic collector pods (a Deployment, two by default; clustered, targets split over them through a Consul
+lock) and gnmic-output. On one node all pods still run, so a crash of one pod is covered; a node loss is not. The OpenTelemetry collector from
 `components/otel` is included by default.
 
 ## Prerequisites
@@ -31,6 +31,13 @@ Two toggles in the `components:` list of `kustomization.yaml`:
   See [Targets without NetBox](#targets-without-netbox).
 
 `components/consul` is always on.
+
+The gnmic collector count is the `replicas:` block in `kustomization.yaml` (`count: 2`, the default). Change it there, then
+`kubectl apply -k gnmic/k8s`. Each pod dials its peers on its pod IP; a restarted pod gets a new name, and its old locks
+expire with the Consul session TTL before targets move.
+
+Upgrading a cluster that still runs the old gnmic StatefulSet: `kubectl apply` does not remove it, so delete it and its
+headless Service once: `kubectl -n mdt delete statefulset/gnmic service/gnmic`.
 
 ## OpenTelemetry collector
 
