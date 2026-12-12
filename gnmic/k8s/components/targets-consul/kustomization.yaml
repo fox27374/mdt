@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 # Targets from consul service definitions (files/targets.hcl, copy of config/consul/targets.hcl) instead of NetBox.
-# Needs components/consul (patches its Deployment). Enable it in an overlay's components: list.
+# Needs components/consul (patches its Deployment). Enable it in gnmic/k8s/kustomization.yaml's components: list.
 configMapGenerator:
   - name: consul-targets
     files:
@@ -28,9 +28,10 @@ patches:
           name: targets
           configMap:
             name: consul-targets
-  # Both gnmic workloads (Deployment in single, StatefulSet in cluster). Args: ["subscribe", "--config", <path>].
+  # The gnmic StatefulSet. Args: ["subscribe", "--config", <path>].
   - target:
       group: apps
+      kind: StatefulSet
       name: gnmic
     patch: |-
       - op: replace
