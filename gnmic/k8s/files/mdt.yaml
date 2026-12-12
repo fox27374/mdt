@@ -134,7 +134,7 @@ subscriptions:
       - "rfc7951:/Cisco-IOS-XE-cdp-oper:cdp-neighbor-details/cdp-neighbor-detail/ip-address"
     mode: stream
     stream-mode: sample
-    # Lab value; production can go back to a longer interval.
+    # Test value; a production setup can use a longer interval.
     sample-interval: 60s
     outputs:
       - nats
@@ -166,7 +166,7 @@ subscriptions:
 
   # Chassis part number per stack member (hw-dev-index = member number). The leaf path gives one event per
   # inventory entry, keyed by device-inventory_hw-type and device-inventory_hw-dev-index; drop-xe-inventory-non-chassis
-  # keeps the chassis rows. Hourly: the part number does not change between reboots and the lab has no stacks to check against.
+  # keeps the chassis rows. Hourly: the part number does not change between reboots and the example setup has no stacks to check against.
   xe_inventory:
     paths:
       - "rfc7951:/Cisco-IOS-XE-device-hardware-oper:device-hardware-data/device-hardware/device-inventory/part-number"

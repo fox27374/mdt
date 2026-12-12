@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Deploy the Splunk app splunk/mdt_infra_monitoring to the Splunk host (ibk-free-splunk) and reload it.
-# Maintainer lab only (ibk-free-splunk). Anyone else: scripts/splunk-package, or copy the app folder into $SPLUNK_HOME/etc/apps (splunk/README.md).
+# Deploy the Splunk app splunk/mdt_infra_monitoring to the Splunk host (SPLUNKHOST) and reload it.
+# Maintainer script for one Splunk host. Anyone else: scripts/splunk-package, or copy the app folder into $SPLUNK_HOME/etc/apps (splunk/README.md).
 #
 #   SPLUNK_AUTH=admin:<password> SPLUNKHOST_PASS=<sudo password> scripts/splunk-deploy
 #
 # Replaces the app's default/ and metadata/default.meta. Refuses to run when the host has views in
 # local/ (edits made in Splunk Web): copy them into the repo and delete them on the host first.
-# Env: SPLUNKHOST (default claude@172.24.89.194), SPLUNK_AUTH (required), SPLUNKHOST_PASS (required, sudo),
+# Env: SPLUNKHOST (required, user@host of the Splunk host), SPLUNK_AUTH (required), SPLUNKHOST_PASS (required, sudo),
 #      SPLUNKHOST_KEY (optional ssh private key).
 set -euo pipefail
-host=${SPLUNKHOST:-claude@172.24.89.194}
+host=${SPLUNKHOST:?set SPLUNKHOST=user@host of the Splunk host}
 : "${SPLUNK_AUTH:?set SPLUNK_AUTH=admin:<password>}" "${SPLUNKHOST_PASS:?set SPLUNKHOST_PASS to the sudo password}"
 app=mdt_infra_monitoring
 dest=/opt/splunk/etc/apps/$app

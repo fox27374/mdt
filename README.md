@@ -95,11 +95,11 @@ Subscriptions are grouped by platform:
   port-channel of each member port (`ethernet/state/aggregate-id`) and the switchport VLANs of port-channels
   (`aggregation/switched-vlan`: interface mode, access VLAN, restricted trunk VLANs; empty trunk list = all VLANs).
 
-IOS-XE switches that are not gnmic targets send the same data by gRPC dial-out to `grpc.ntslab.loc:57000`
+IOS-XE switches that are not gnmic targets send the same data by gRPC dial-out to `grpc.example.com:57000`
 (`receiver` in dialout-iosxe.yaml, also their syslog host; resolved to an IP at apply time). Their subscriptions are defined in [gnmic/config/dialout-iosxe.yaml](gnmic/config/dialout-iosxe.yaml)
 and applied over gNMI with `scripts/mdthost 'scripts/dialout-apply [switch ...]'`, which owns subscription
 IDs 57001-57099 on the switch (running config only). A switch whose gNMI is closed is listed under `cli_switches`
-instead, and `scripts/dialout-apply --cli <name>` prints its CLI to paste on the switch by hand (`grz-labor-sw8` today). **Dial-in and dial-out carry the same subscriptions:**
+instead, and `scripts/dialout-apply --cli <name>` prints its CLI to paste on the switch by hand (`site2-sw01` in the example file). **Dial-in and dial-out carry the same subscriptions:**
 a change to an `xe_*` subscription in `mdt.yaml` gets the same change in `dialout-iosxe.yaml` and, for new
 metric names, in `filter/cisco` and `transform/cisco` in `otel.yaml`.
 - **Cisco NX-OS switches** (`nx_*`) — interface stats/info, CPU load, memory, CDP (device, remote port, platform, address),
@@ -130,7 +130,7 @@ metric names, in `filter/cisco` and `transform/cisco` in `otel.yaml`.
   - The replies are JSON text. The `panos-xmlapi` processor (below) turns them into metrics `mdt_panos_xml_<sub>_<field>`.
     Strings (state, versions, sensor status) are value-1 series with the string as a label.
   - Test the processor against the recorded replies: `gnmic/config/testdata/panos_xml/check.sh` (needs podman; on the
-    test host `scripts/mdthost 'bash gnmic/config/testdata/panos_xml/check.sh'`).
+    container host `scripts/mdthost 'bash gnmic/config/testdata/panos_xml/check.sh'`).
 
 Each subscription streams in `sample` mode at its own interval (30s for interface
 counters, up to 1h for slow-changing info like CDP/inventory). MAC and ARP tables sample every 5 min.
@@ -144,7 +144,7 @@ event. The dial-out subscription is `57009` in `dialout-iosxe.yaml`.
 
 NetBox is the default. Without NetBox, gnmic reads the devices from Consul service definitions (consul loader):
 
-- Devices: [config/consul/targets.hcl](gnmic/config/consul/targets.hcl), one `services` block per device (name = group, id = target name, address and port = gNMI endpoint, meta `site` and `mgmt_ip`).
+- Devices: [config/consul/targets.hcl](gnmic/config/consul/targets.hcl), one `services` block per device (name = group, id = target name, address and port = gNMI endpoint, meta `site`).
 - Groups and profiles: [config/consul-groups.yaml](gnmic/config/consul-groups.yaml). Each group is a consul service name with its profile and credential set (`SWITCH` or `FW`, from `gnmic_env`).
 - Set `GNMIC_CONFIG=mdt-consul.yaml` in `gnmic/.env` (compose reads it for `${GNMIC_CONFIG}`) or in the shell, then `podman-compose up -d consul gnmic-1 gnmic-2`.
   The config path is fixed when the container is created, so a restart is not enough.
@@ -171,9 +171,9 @@ NetBox needs:
   port, the subscriptions and the credentials, as in [config/netbox-targets.tmpl](gnmic/config/netbox-targets.tmpl).
   `iosxe` covers switches without PoE too: they answer the PoE subscription with no data (monitor status `EMPTY`, counted as OK).
 - Device `primary_ip4` is the gNMI address. For the edge switches use the Loopback0 address.
-- Device site: the site slug is the `site` event tag, except `nts-innsbruck-lab`, which is written as `ibk-lab`.
+- Device site: the `site` event tag is the device name, lowercased, up to its first dash (`site1-sw01` gives `site1`). A name without a dash gets `default`.
 - Device custom field `telemetry_site` (text, optional): overrides the `site` event tag, for a device whose clients are
-  at another site than the device (e.g. a WLC in `nts-innsbruck-lab` serving `nk-home`).
+  at another site than the device (e.g. a WLC in `site1` serving `site2` clients).
 - Token user with view on dcim device, site, platform and device role, ipam IP address, and extras tag.
 
 Behaviour:
@@ -205,13 +205,14 @@ Behaviour:
 ## Sites
 
 The stack monitors several unrelated networks, called **sites**. Every metric carries a `site` label (a `site` dimension in
-Splunk), and the Splunk dashboards filter by it through the **Site** dropdown. Today there are two sites: `ibk-lab`, and `grz-labor` (the test switch GRZ-LABOR-SW8).
+Splunk), and the Splunk dashboards filter by it through the **Site** dropdown. The site names come from the device names (see the rules below): `site1`, `site2` in the examples.
 
-- **Dial-in targets** (gnmic): set `site` in the target's `event-tags` in [config/mdt.yaml](gnmic/config/mdt.yaml), next to `mgmt_ip`.
-  Every target has `site: "ibk-lab"`. With the [NetBox target source](#netbox-target-source-optional), the site comes from the NetBox site instead.
-- **Dial-out switches** (OTel yang_grpc): set `site` on every datapoint in `transform/cisco` in [config/otel.yaml](gnmic/config/otel.yaml),
-  matched on the switch name. The switches are listed in [config/dialout-iosxe.yaml](gnmic/config/dialout-iosxe.yaml): keep the two in step.
-  The switch sends its hostname in upper case, so `transform/cisco` maps `GRZ-LABOR-SW8` (`node_id`) to `grz-labor-sw8`.
+- **Dial-in targets** (gnmic): the site is the target name's first part, as in the device site rule above. With the consul loader,
+  set `site` in `meta` in [config/consul/targets.hcl](gnmic/config/consul/targets.hcl). With the [NetBox target source](#netbox-target-source-optional), `telemetry_site` overrides it.
+- **Dial-out switches** (OTel yang_grpc): the site is the switch hostname up to its first dash, set on every datapoint in `transform/cisco` in
+  [config/otel.yaml](gnmic/config/otel.yaml). The switch sends its hostname in upper case: `transform/cisco` lowercases it first
+  (`SITE1-SW01` gives `site1`). A hostname without a dash gets `MDT_DEFAULT_SITE` (default `default`). The switches are listed in
+  [config/dialout-iosxe.yaml](gnmic/config/dialout-iosxe.yaml).
 - **Syslog** has no site. The syslog panels are not filtered by site.
 - Data sent before the tag was added has no `site` and does not show under any site. There is no backfill, so charts start at the deploy.
 
@@ -291,12 +292,14 @@ VLAN, a trunk port shows `trunk`.
 
 ```bash
 cp gnmic_env.template gnmic_env
-# edit gnmic_env and set SWITCH_USERNAME/PASSWORD and FW_USERNAME/PASSWORD
+# edit gnmic_env: SWITCH_USERNAME/PASSWORD, FW_USERNAME/PASSWORD, and NETBOX_URL/NETBOX_TOKEN with the NetBox loader
 cp otel_env.template otel_env
-# edit otel_env and set SPLUNK_HEC_TOKEN
+# edit otel_env: SPLUNK_HEC_TOKEN and SPLUNK_HEC_ENDPOINT (both required)
 ```
 
-`compose.yaml` needs both files: `up` fails if `otel_env` is missing.
+`compose.yaml` needs both files: `up` fails if `otel_env` is missing. Optional in `otel_env`: `PAN_TIMEZONE` (time zone of
+PAN-OS log times, default `Europe/Vienna`) and `MDT_DEFAULT_SITE` (site of a dial-out hostname without a dash, default `default`;
+dial-out data only, see [Sites](#sites)).
 
 ### 2. Start the stack
 
@@ -332,7 +335,7 @@ PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod f
 With podman-compose 1.3.0 `--no-deps` is ignored: `up` also recreates the services the listed ones depend on
 (for the monitor: consul, nats, node-exporter, gnmic-output, otel-collector), a gap of about 10 s.
 
-On the maintainer test host, `scripts/monitor-deploy` does this for the monitor: it copies `gnmic/monitor/`, tags
+`scripts/monitor-deploy` (needs `MDTHOST`, see [Maintainer scripts](#maintainer-scripts)) does this for the monitor: it copies `gnmic/monitor/`, tags
 the running image `localhost/gnmic_monitor:rollback`, rebuilds, replaces both containers and waits for `/healthz`.
 
 After a `podman-compose down`, the DNS resolver for the network can go stale (containers
@@ -352,6 +355,15 @@ PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod f
 - Consul UI (cluster/target ownership): <http://localhost:8500>
 - NATS: `localhost:4222`
 
+### Maintainer scripts
+
+The `scripts/` deploy helpers work on hosts you name yourself; none has a default host. Set the host as `user@host`:
+
+- `MDTHOST` (required): the container host, for `gnmic-deploy`, `monitor-deploy`, `mdthost` and `swcli`. Optional `MDTHOST_KEY` (ssh key).
+- `SPLUNKHOST` (required): the Splunk host, for `splunk-deploy`. Optional `SPLUNKHOST_KEY` (ssh key).
+
+Each script stops with a message when its host is unset.
+
 ## OpenTelemetry collector
 
 The `otel-collector` service runs the pinned `otel/opentelemetry-collector-contrib:0.154.0` image with `config/otel.yaml`. It:
@@ -362,7 +374,7 @@ The `otel-collector` service runs the pinned `otel/opentelemetry-collector-contr
 - serves that dial-out data as Prometheus metrics on host port **9464** (`/metrics`), next to the dial-in data on 9273,
 - scrapes gnmic-output (`gnmic-output:9273`) in three jobs (30s, 60s, 300s), each keeping the subscriptions with that
   sample-interval, so every sample is stored once, and collects host metrics from the host root mounted at `/hostfs`,
-- exports the metrics to Splunk HEC. The token is read from `SPLUNK_HEC_TOKEN` in `gnmic/otel_env` (git-ignored), the URL from `SPLUNK_HEC_ENDPOINT` (optional, default `https://172.24.89.194:8088/services/collector`).
+- exports the metrics to Splunk HEC. The token is read from `SPLUNK_HEC_TOKEN` in `gnmic/otel_env` (git-ignored), the URL from `SPLUNK_HEC_ENDPOINT` (required, e.g. `https://splunk.example.com:8088/services/collector`).
 
 Inside the compose network it serves the health check on `:13133` and its own Prometheus self-telemetry on `:8888/metrics`. The monitor reads both (see [Environment variables](#environment-variables)).
 
@@ -539,8 +551,10 @@ Splunk Web restart (`/services/server/control/restart_webui`) and a cleared brow
 Deploy it with:
 
 ```bash
-SPLUNK_AUTH=admin:<password> SPLUNKHOST_PASS=<sudo password> SPLUNKHOST_KEY=~/.ssh/<key> scripts/splunk-deploy
+SPLUNKHOST=user@<splunk-host> SPLUNK_AUTH=admin:<password> SPLUNKHOST_PASS=<sudo password> SPLUNKHOST_KEY=~/.ssh/<key> scripts/splunk-deploy
 ```
+
+Without a Splunk host of your own, `scripts/splunk-package` writes a `.spl` file to install from Splunk Web (Apps > Manage Apps).
 
 The script replaces the app's `default/` on the host and reloads the app, views and navigation
 without restarting Splunk. Edits made in Splunk Web land in the app's `local/` folder and would

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Deploy gnmic/config/mdt.yaml, mdt-consul.yaml, consul/targets.hcl, netbox-targets.tmpl and otel.yaml to the live stack on the test host (kof-ibk-debian4) and restart it.
+# Deploy gnmic/config/mdt.yaml, mdt-consul.yaml, consul/targets.hcl, netbox-targets.tmpl and otel.yaml to the live stack on the container host and restart it.
 # mdt-consul.yaml and netbox-targets.tmpl are generated (python3 gnmic/k8s/generate) and are not checked here: run generate before deploying.
-# Maintainer lab only. The live stack runs from /home/claude/mdt/gnmic (compose project, claude-owned).
+# Maintainer script; needs MDTHOST. The live stack runs from /home/claude/mdt/gnmic (compose project, claude-owned).
 #
 #   scripts/gnmic-deploy
 #
@@ -9,9 +9,9 @@
 # rollback = copy it back and restart.
 # Restarts gnmic-1 gnmic-2 when mdt.yaml, mdt-consul.yaml or netbox-targets.tmpl changed, otel-collector when otel.yaml changed,
 # and runs `consul reload` (no restart) when consul/targets.hcl changed. Nothing changed: no restart.
-# Env: MDTHOST (default claude@172.24.89.69), MDTHOST_KEY (optional ssh private key).
+# Env: MDTHOST (required, user@host of the container host), MDTHOST_KEY (optional ssh private key).
 set -euo pipefail
-host=${MDTHOST:-claude@172.24.89.69}
+host=${MDTHOST:?set MDTHOST=user@host of the container host}
 live=/home/claude/mdt/gnmic/config
 ssh_cmd=(ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new "$host")
 [ -n "${MDTHOST_KEY:-}" ] && ssh_cmd=(ssh -i "$MDTHOST_KEY" -o IdentitiesOnly=yes "${ssh_cmd[@]:1}")
