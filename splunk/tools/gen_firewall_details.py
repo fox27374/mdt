@@ -29,7 +29,7 @@ SIGS = [("app", "App"), ("threat", "Threat"), ("av", "Antivirus"), ("url", "URL 
 VERSIONS = [("sw", "Software"), ("app", "App"), ("threat", "Threat"), ("av", "Antivirus"), ("wildfire", "WildFire"), ("url", "URL filtering")]
 
 bases = {
-    "ds_sites": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label",
+    "ds_sites": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label | append [| makeresults | eval label=\"All sites\", value=\"*\"] | fields label value",
     "ds_fws": "| mstats count(_value) WHERE `mdt_metrics_index` site=\"$site$\" metric_name=mdt_panos_* BY extracted_source "
               "| rename extracted_source as node | fields node | sort node",
     "ds_flow": FLOW,
@@ -276,7 +276,7 @@ viz = {
 
 inputs = {
     "input_site": {"type": "input.dropdown", "title": "Site", "dataSources": {"primary": "ds_sites"},
-                   "options": {"token": "site", "defaultValue": "ibk-lab", "items": ">frame(label, value) | objects()"},
+                   "options": {"token": "site", "defaultValue": "*", "items": ">frame(label, value) | objects()"},
                    "context": {"label": ">primary | seriesByName(\"label\") | renameSeries(\"label\")",
                                "value": ">primary | seriesByName(\"value\") | renameSeries(\"value\")"}},
     "input_time": {"type": "input.timerange", "title": "Time range",
