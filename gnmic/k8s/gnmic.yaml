@@ -24,7 +24,7 @@ spec:
                 topologyKey: kubernetes.io/hostname
       containers:
         - name: gnmic
-          image: ghcr.io/openconfig/gnmic:0.46.0
+          image: ghcr.io/openconfig/gnmic:0.50.0
           # Same as compose `command`: the image entrypoint is gnmic.
           args: ["subscribe", "--config", "/app/config/mdt.yaml"]
           env:

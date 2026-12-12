@@ -36,6 +36,11 @@ The gnmic collector count is the `replicas:` block in `kustomization.yaml` (`cou
 `kubectl apply -k gnmic/k8s`. Each pod dials its peers on its pod IP; a restarted pod gets a new name, and its old locks
 expire with the Consul session TTL before targets move.
 
+A new pod gets no targets: gnmic does not rebalance on scale-up. To spread targets, run
+`kubectl -n mdt rollout restart deploy/gnmic` (all targets reassigned, ~40s gap). Do not use `/api/v1/cluster/rebalance`:
+in gnmic 0.50.0 a target it moves off the leader drops out of the leader's config and is lost at the next failover of its
+new owner, until the leader restarts.
+
 Upgrading a cluster that still runs the old gnmic StatefulSet: `kubectl apply` does not remove it, so delete it and its
 headless Service once: `kubectl -n mdt delete statefulset/gnmic service/gnmic`.
 

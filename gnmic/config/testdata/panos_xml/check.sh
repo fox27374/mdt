@@ -7,7 +7,7 @@
 set -euo pipefail
 dir=$(cd "$(dirname "$0")" && pwd)
 cfg=$(cd "$dir/../.." && pwd)
-img=${GNMIC_IMAGE:-ghcr.io/openconfig/gnmic:0.46.0}
+img=${GNMIC_IMAGE:-ghcr.io/openconfig/gnmic:0.50.0}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail=0
