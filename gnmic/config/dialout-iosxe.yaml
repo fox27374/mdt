@@ -10,7 +10,7 @@ receiver:  # also the syslog host. A name is resolved when dialout-apply runs (1
 
 dns: [10.62.0.10, 10.62.0.11]  # ip name-server (global, no VRF): replaces the switch's list
 
-switches:  # name: address (gNMI, insecure, port 57400). Also in otel.yaml transform/cisco (mgmt_ip, site), and cli_switches: keep in step.
+switches:  # name: address (gNMI, insecure, port 57400). The name is the hostname: otel.yaml site is the part before its first dash. cli_switches: keep in step.
   ibk-lab-sw11: 172.24.80.243
   ibk-lab-sw12: 172.24.80.242
   ibk-lab-sw13: 172.24.80.241

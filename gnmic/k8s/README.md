@@ -80,6 +80,11 @@ Remove the otel line from `kustomization.yaml`. The existing in-cluster collecto
 (Prometheus). It needs its own dial-out (`57000/tcp`) and syslog (`514/udp`) receivers and the Splunk pipeline. Use
 `components/otel/files/config.yaml` as the reference for those receivers and pipelines.
 
+`components/otel/files/config.yaml` is tenant-neutral. It needs only these env vars: `SPLUNK_HEC_TOKEN` and
+`SPLUNK_HEC_ENDPOINT` (required), `PAN_TIMEZONE` and `MDT_DEFAULT_SITE` (optional, see `gnmic/otel_env.template`).
+The site of a dial-out switch is its hostname up to the first dash (`site1-sw01` gives `site1`); a hostname without
+a dash gets `MDT_DEFAULT_SITE`.
+
 ## Regenerate and test
 
 After editing `gnmic/config/`:

@@ -1,3 +1,7 @@
 SPLUNK_HEC_TOKEN=changeme
-# Optional, default https://172.24.89.194:8088/services/collector
-# SPLUNK_HEC_ENDPOINT=https://splunk.example:8088/services/collector
+# Required: Splunk HEC endpoint (the collector has no default)
+SPLUNK_HEC_ENDPOINT=https://splunk.example.com:8088/services/collector
+# Optional: time zone of the PAN-OS generated time (default Europe/Vienna)
+# PAN_TIMEZONE=Europe/Vienna
+# Optional: site of a hostname without a dash (default "default")
+# MDT_DEFAULT_SITE=default

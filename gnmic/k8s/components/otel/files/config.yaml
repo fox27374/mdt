@@ -44,9 +44,9 @@ receivers:
           action: drop
 
   # Switch syslog, UDP 514 on the host (compose maps it to 9514). Formats:
-  #   IOS-XE: <189>6744: ibk-lab-sw98: %SYS-5-CONFIG_I: Configured from console by ...
+  #   IOS-XE: <189>6744: site1-sw01: %SYS-5-CONFIG_I: Configured from console by ...
   #   NX-OS:  <189>NTSNXSW01: 2026 Oct 24 10:31:40 CEST: %ETHPORT-5-IF_UP: Interface loopback999 is up
-  #   RFC 5424 (Palo Alto firewalls): <134>1 2026-12-07T09:28:55+01:00 Lab-IBK-PA560-1.ntslab.loc - - - - 1,2026/12/07 ...,DECRYPTION,...
+  #   RFC 5424 (Palo Alto firewalls): <134>1 2026-12-07T09:28:55+01:00 fw01.example.com - - - - 1,2026/12/07 ...,DECRYPTION,...
   # Severity comes from the priority (<189> = facility 23, severity 5). Lines without a message type
   # keep their text after the host as message.
   # RFC 5424: host from HOSTNAME ("-" = none), message is MSG; message_type is the 4th CSV field (PAN-OS log type) when it is upper case.
@@ -71,7 +71,7 @@ processors:
   # (lowercase, NX-OS sends it in capitals). Receive time, as the switch clocks differ. host.name is a log attribute, not the
   # resource: a batch shares one resource, so a resource host would be the last record's host for the whole batch.
   # Palo Alto (RFC 5424 with a PAN-OS type; Cisco types contain dashes): sourcetype pan:firewall, index pan_logs,
-  # body = the CSV only, time = the firewall's generated time (Europe/Vienna). Receive time when that is missing or invalid.
+  # body = the CSV only, time = the firewall's generated time (PAN_TIMEZONE, default Europe/Vienna). Receive time when that is missing or invalid.
   transform/syslog:
     error_mode: ignore
     log_statements:
@@ -79,8 +79,6 @@ processors:
         statements:
           - set(log.attributes["message"], log.body) where log.attributes["message"] == nil
           - set(log.attributes["host.name"], ConvertCase(log.attributes["host"], "lower")) where log.attributes["host"] != nil
-          # GRZ-LABOR-SW8 logs with a suffixed origin (grz-labor-sw8-memory-leak-monitoring): same name as its metrics (transform/cisco).
-          - set(log.attributes["host.name"], "grz-labor-sw8") where IsMatch(log.attributes["host.name"], "^grz-labor-sw8")
           - set(log.attributes["sev"], Int(log.attributes["pri"]) - (Int(log.attributes["pri"]) / 8) * 8) where log.attributes["pri"] != nil
           - set(log.attributes["severity"], "emergency") where log.attributes["sev"] == 0
           - set(log.attributes["severity"], "alert") where log.attributes["sev"] == 1
@@ -91,7 +89,7 @@ processors:
           - set(log.attributes["severity"], "info") where log.attributes["sev"] == 6
           - set(log.attributes["severity"], "debug") where log.attributes["sev"] == 7
           - set(log.time, log.observed_time)
-          - set(log.time, Time(log.attributes["generated_time"], "%Y/%m/%d %H:%M:%S", "Europe/Vienna"))
+          - set(log.time, Time(log.attributes["generated_time"], "%Y/%m/%d %H:%M:%S", "${env:PAN_TIMEZONE:-Europe/Vienna}"))
           - set(log.attributes["com.splunk.sourcetype"], "pan:firewall") where IsMatch(log.attributes["message_type"], "^[A-Z_]+$")
           - set(log.attributes["com.splunk.index"], "pan_logs") where IsMatch(log.attributes["message_type"], "^[A-Z_]+$")
           - keep_keys(log.attributes, ["message", "severity", "message_type", "host.name", "com.splunk.sourcetype", "com.splunk.index"])
@@ -138,9 +136,8 @@ processors:
           - copy_metric(name="cisco.last-change") where metric.name == "cisco.speed"
       - context: datapoint
         statements:
-          - set(datapoint.attributes["source"], datapoint.attributes["node_id"])
-          # The switch sends its hostname upper case (syslog host is lowercased): name it the same in metrics and syslog.
-          - set(datapoint.attributes["source"], "grz-labor-sw8") where IsMatch(datapoint.attributes["node_id"], "^GRZ-LABOR-SW8")
+          # The switch may send its hostname upper case (syslog host is lowercased): name it the same in metrics and syslog.
+          - set(datapoint.attributes["source"], ConvertCase(datapoint.attributes["node_id"], "lower"))
           - set(datapoint.attributes["interface_name"], datapoint.attributes["name"]) where not IsMatch(metric.name, "memory$")
           - set(datapoint.attributes["interface_name"], datapoint.attributes["local-intf-name"]) where metric.name == "cisco.device-name_info"
           - set(datapoint.attributes["pool"], datapoint.attributes["name"]) where IsMatch(metric.name, "memory$")
@@ -182,17 +179,11 @@ processors:
           - keep_keys(datapoint.attributes, ["source", "interface_name", "interface_mode"]) where metric.name == "cisco.interface-mode_info"
           - keep_keys(datapoint.attributes, ["source", "interface_name", "trunk_vlans"]) where metric.name == "cisco.trunk-vlans_info"
           - keep_keys(datapoint.attributes, ["source", "interface_name", "access_vlan"]) where metric.name == "cisco.access-vlan"
-          # Management IP (Switch Details), like the gnmic event-tags mgmt_ip: the receiver never exposes the sender
-          # address, so it is repeated from dialout-iosxe.yaml. On the CPU series only (one per switch, no new series).
-          - set(datapoint.attributes["mgmt_ip"], "172.24.80.243") where metric.name == "cisco.one-minute" and datapoint.attributes["source"] == "ibk-lab-sw11"
-          - set(datapoint.attributes["mgmt_ip"], "172.24.80.242") where metric.name == "cisco.one-minute" and datapoint.attributes["source"] == "ibk-lab-sw12"
-          - set(datapoint.attributes["mgmt_ip"], "172.24.80.241") where metric.name == "cisco.one-minute" and datapoint.attributes["source"] == "ibk-lab-sw13"
-          - set(datapoint.attributes["mgmt_ip"], "172.24.80.238") where metric.name == "cisco.one-minute" and datapoint.attributes["source"] == "ibk-lab-seminar"
-          - set(datapoint.attributes["mgmt_ip"], "172.20.80.8") where metric.name == "cisco.one-minute" and datapoint.attributes["source"] == "grz-labor-sw8"
-          # Site (Splunk Site dropdown): every datapoint of the dial-out switches, after the keep_keys above so none drops it.
-          # Keep the names in step with the switches in dialout-iosxe.yaml. gnmic targets carry it in mdt.yaml event-tags.
-          - set(datapoint.attributes["site"], "ibk-lab") where datapoint.attributes["source"] == "ibk-lab-sw11" or datapoint.attributes["source"] == "ibk-lab-sw12" or datapoint.attributes["source"] == "ibk-lab-sw13" or datapoint.attributes["source"] == "ibk-lab-seminar"
-          - set(datapoint.attributes["site"], "grz-labor") where datapoint.attributes["source"] == "grz-labor-sw8"
+          # Site (Splunk Site dropdown): the hostname up to its first dash (site1-sw01 -> site1), else MDT_DEFAULT_SITE
+          # (default "default"). Every datapoint, after the keep_keys above so none drops it.
+          - set(datapoint.attributes["site"], datapoint.attributes["source"])
+          - replace_pattern(datapoint.attributes["site"], "^([^-]+)-.*$", "$$1")
+          - set(datapoint.attributes["site"], "${env:MDT_DEFAULT_SITE:-default}") where not IsMatch(datapoint.attributes["source"], "-")
       # Last: the renames above match on the cisco.* names.
       - context: metric
         statements:
@@ -207,7 +198,7 @@ processors:
 exporters:
   splunk_hec/syslog:
     token: "${env:SPLUNK_HEC_TOKEN}"
-    endpoint: "${env:SPLUNK_HEC_ENDPOINT:-https://172.24.89.194:8088/services/collector}"
+    endpoint: "${env:SPLUNK_HEC_ENDPOINT}"
     tls:
       insecure_skip_verify: true
     source: "otel:syslog"
@@ -221,7 +212,7 @@ exporters:
 
   splunk_hec/splunkfree:
     token: "${env:SPLUNK_HEC_TOKEN}"
-    endpoint: "${env:SPLUNK_HEC_ENDPOINT:-https://172.24.89.194:8088/services/collector}"
+    endpoint: "${env:SPLUNK_HEC_ENDPOINT}"
     tls:
       insecure_skip_verify: true
     source: "otel"
