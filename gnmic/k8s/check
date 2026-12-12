@@ -68,9 +68,10 @@ fi
 command -v kubectl >/dev/null || { echo "check: kubectl not found (SKIP_KUBECTL=1 skips the render)" >&2; exit 2; }
 
 # count_named <file> <kind> <name>: documents of that kind and metadata.name (kubectl prints kind before metadata).
-# A generated ConfigMap name carries a hash suffix (name-abc123), which also counts.
+# A generated ConfigMap name carries a 10-char hash suffix (name-abc1234xyz), which also counts. The length keeps
+# gnmic-output from matching gnmic.
 count_named() {
-  awk -v k="$2" -v n="$3" '/^---$/{kind=""; m=0} /^kind: /{kind=$2} /^metadata:/{m=1; next} m && /^  name: /{ if (kind==k && ($2==n || $2 ~ ("^" n "-[a-z0-9]+$"))) c++; m=0 } END{print c+0}' "$1"
+  awk -v k="$2" -v n="$3" '/^---$/{kind=""; m=0} /^kind: /{kind=$2} /^metadata:/{m=1; next} m && /^  name: /{ if (kind==k && ($2==n || $2 ~ ("^" n "-[a-z0-9]{10}$"))) c++; m=0 } END{print c+0}' "$1"
 }
 expect() { [[ "$(count_named "$1" "$2" "$3")" == "$4" ]] || { echo "check: $5 ($2 $3 count != $4)" >&2; exit 1; }; }
 
@@ -106,12 +107,14 @@ for name in netbox-otel netbox-plain consul-otel consul-plain; do
   other=$([[ $want == mdt.yaml ]] && echo mdt-consul.yaml || echo mdt.yaml)
   grep -Eq "^ +- /app/config/$want\$" "$r" || { echo "check: $name gnmic args do not load $want" >&2; exit 1; }
   if grep -Eq "^ +- /app/config/$other\$" "$r"; then echo "check: $name gnmic args still load $other" >&2; exit 1; fi
-  # consul is always on (root kustomization); gnmic is a StatefulSet with two replicas.
+  # consul is always on (root kustomization); gnmic is a Deployment with two replicas (kustomization replicas:).
   expect "$r" Deployment consul 1 "$name consul"
   expect "$r" Service consul 1 "$name consul"
-  expect "$r" StatefulSet gnmic 1 "$name gnmic"
-  awk '/^---$/{s=0} /^kind: StatefulSet$/{s=1} s && /^  replicas: 2$/{ok=1} END{exit !ok}' "$r" \
-    || { echo "check: $name has no StatefulSet with replicas 2" >&2; exit 1; }
+  expect "$r" Deployment gnmic 1 "$name gnmic"
+  expect "$r" StatefulSet gnmic 0 "$name gnmic"
+  expect "$r" Service gnmic 0 "$name gnmic"
+  awk '/^---$/{k=""; n=""; m=0} /^kind: /{k=$2} /^metadata:/{m=1; next} m && /^  name: /{n=$2; m=0} /^  replicas: 2$/ && k=="Deployment" && n=="gnmic"{ok=1} END{exit !ok}' "$r" \
+    || { echo "check: $name has no Deployment gnmic with replicas 2" >&2; exit 1; }
   case "$name" in
     *-otel) expect "$r" Deployment otel-collector 1 "$name otel"; expect "$r" ConfigMap otel-config 1 "$name otel" ;;
     *) expect "$r" Deployment otel-collector 0 "$name without otel"; expect "$r" ConfigMap otel-config 0 "$name without otel" ;;
