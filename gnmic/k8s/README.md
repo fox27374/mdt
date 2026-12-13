@@ -71,6 +71,12 @@ Enable:
 
 Change targets: edit `targets.hcl`, run `generate`, `kubectl apply -k gnmic/k8s`. The `consul-targets` ConfigMap carries a hash, so the
 consul pod is rolled and reads the new file. Unlike the old file loader, targets are not edited in place on the cluster.
+New targets are picked up within about 30 s. Removed targets are not: after the consul pod restart gnmic keeps them (and
+locks them again). After removing a target, or changing its address or port, also run:
+
+    kubectl -n mdt rollout restart deploy/gnmic
+
+Tested on gnmic 0.50.0. With podman (`scripts/gnmic-deploy`, `consul reload` without a consul restart) removals work in about 1 s.
 
 A site with other credential sets: `python3 gnmic/k8s/generate --groups <file> --out <dir>` writes `mdt-consul.yaml` from a
 groups file of the same format as `consul-groups.yaml`.
