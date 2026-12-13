@@ -1,18 +1,18 @@
 # HELP otelcol_exporter_in_flight_requests Number of export requests currently in-flight (including retry backoff). [Development]
 # TYPE otelcol_exporter_in_flight_requests gauge
-otelcol_exporter_in_flight_requests{data_type="metrics",exporter="splunk_hec/splunkfree"} 0
+otelcol_exporter_in_flight_requests{data_type="metrics",exporter="splunk_hec/mdt"} 0
 # HELP otelcol_exporter_queue_capacity Fixed capacity of the retry queue (in batches). [Alpha]
 # TYPE otelcol_exporter_queue_capacity gauge
-otelcol_exporter_queue_capacity{data_type="metrics",exporter="splunk_hec/splunkfree"} 1000
+otelcol_exporter_queue_capacity{data_type="metrics",exporter="splunk_hec/mdt"} 1000
 # HELP otelcol_exporter_queue_size Current size of the retry queue (in batches). [Alpha]
 # TYPE otelcol_exporter_queue_size gauge
-otelcol_exporter_queue_size{data_type="metrics",exporter="splunk_hec/splunkfree"} 0
+otelcol_exporter_queue_size{data_type="metrics",exporter="splunk_hec/mdt"} 0
 # HELP otelcol_exporter_send_failed_metric_points Number of metric points in failed attempts to send to destination. At detailed telemetry level, includes attributes: error.type (semantic convention), error.permanent. [Alpha]
 # TYPE otelcol_exporter_send_failed_metric_points counter
-otelcol_exporter_send_failed_metric_points{exporter="splunk_hec/splunkfree"} 57994
+otelcol_exporter_send_failed_metric_points{exporter="splunk_hec/mdt"} 57994
 # HELP otelcol_exporter_sent_metric_points Number of metric points successfully sent to destination. [Alpha]
 # TYPE otelcol_exporter_sent_metric_points counter
-otelcol_exporter_sent_metric_points{exporter="splunk_hec/splunkfree"} 895910
+otelcol_exporter_sent_metric_points{exporter="splunk_hec/mdt"} 895910
 # HELP otelcol_process_cpu_seconds Total CPU user and system time in seconds [Alpha]
 # TYPE otelcol_process_cpu_seconds counter
 otelcol_process_cpu_seconds 43.81

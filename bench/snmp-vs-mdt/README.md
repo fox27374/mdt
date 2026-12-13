@@ -35,7 +35,7 @@ every `mdthost` call).
 
 - Test host: `podman`, `podman-compose` stack (the live gnmic stack is not touched), `tcpdump`, `python3` (3.9+),
   passwordless `sudo` for `tcpdump` and `timeout`, `openssl`, `/opt/gnmic/gnmic_env` (read only, for the switch login).
-- The gnmic stack publishes NATS on host port 4222 (`gnmic/compose.yaml`); the subscriber reads subject `mdt`.
+- The subscriber reads NATS subject `mdt` on host port 4222, which only `gnmic/compose-debug.yaml` publishes (`gnmic/compose.yaml` does not).
 - Deploy: from the repo root on the laptop
 
   ```
