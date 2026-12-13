@@ -1,0 +1,20 @@
+# Debug override: only the deltas from compose.yaml.
+# Usage: podman-compose -f compose.yaml -f compose.debug.yaml up -d
+services:
+  consul:
+    ports:
+      - 8500:8500
+      - 8600:8600/udp
+
+  gnmic-1:
+    command: "subscribe --config /app/config/${GNMIC_CONFIG:-mdt.yaml} --debug"
+
+  gnmic-2:
+    command: "subscribe --config /app/config/${GNMIC_CONFIG:-mdt.yaml} --debug"
+
+  gnmic-output:
+    command: "collect --config /app/config/output.yaml --debug"
+
+  nats:
+    ports:
+      - "4222:4222"

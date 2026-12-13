@@ -65,7 +65,7 @@ flowchart LR
 | File | Purpose |
 |------|---------|
 | [compose.yaml](gnmic/compose.yaml) | Main Compose stack: Consul, two clustered gnmic collectors, gnmic output, NATS, and the OpenTelemetry collector. |
-| [compose-debug.yaml](gnmic/compose-debug.yaml) | Identical stack to `compose.yaml` but with `--debug` added to every gnmic command — used for troubleshooting. |
+| [compose.debug.yaml](gnmic/compose.debug.yaml) | Override for `compose.yaml`: publishes Consul and NATS and adds `--debug` to the gnmic commands — used for troubleshooting. |
 | [config/mdt.yaml](gnmic/config/mdt.yaml) | The core gnmic **collector** config: global auth, clustering, targets (or the NetBox `loader:`), subscriptions, processors, and the NATS output. |
 | [config/mdt-consul.yaml](gnmic/config/mdt-consul.yaml) | Generated collector config with the consul loader (no NetBox), read when `GNMIC_CONFIG=mdt-consul.yaml`. |
 | [config/consul-groups.yaml](gnmic/config/consul-groups.yaml) | Consul groups (service name = profile + credential set) and telemetry profiles. Source of the NetBox template and `mdt-consul.yaml`. |
@@ -308,7 +308,7 @@ The rootless podman socket that `podman-exporter` mounts must exist. Set it up o
 ```bash
 PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false up -d
 # or, with verbose logging:
-PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false -f compose-debug.yaml up
+PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false -f compose.yaml -f compose.debug.yaml up
 ```
 
 Why the flags: `podman-compose` puts all services in one pod by default, but
@@ -316,6 +316,8 @@ Why the flags: `podman-compose` puts all services in one pod by default, but
 pod (`--userns and --pod cannot be set together`). `--in-pod false` runs the services
 without a pod. `PODMAN_UID` and `XDG_RUNTIME_DIR` point `podman-exporter` at your rootless
 podman socket (see [Container metrics](#container-metrics)).
+
+Restart after reboot needs `systemctl --user enable podman-restart.service` and `loginctl enable-linger <user>`. Logs go to journald: `journalctl --user CONTAINER_NAME=gnmic-1`, or `podman logs gnmic-1`.
 
 #### Replacing a single service
 
@@ -351,7 +353,7 @@ PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod f
 ### 3. Verify
 
 - Prometheus metrics: <http://localhost:9273/metrics>
-- Consul UI and NATS are not published on the host by `compose.yaml`; they stay on `gnmic-net`. `compose-debug.yaml` publishes them: Consul UI (cluster/target ownership) <http://localhost:8500>, NATS `localhost:4222`. Otherwise run the tool inside the container, e.g. `podman exec consul consul members`.
+- Consul UI and NATS are not published on the host by `compose.yaml`; they stay on `gnmic-net`. `compose.debug.yaml` publishes them: Consul UI (cluster/target ownership) <http://localhost:8500>, NATS `localhost:4222`. Otherwise run the tool inside the container, e.g. `podman exec consul consul members`.
 
 ### Maintainer scripts
 
@@ -570,9 +572,9 @@ the edited view into the repo, delete it on the host, then deploy.
 | 8888 | otel-collector | Collector self-telemetry, `/metrics` (internal) |
 | 9100 | node-exporter | Host metrics endpoint |
 | 9882 | podman-exporter | Container metrics endpoint |
-| 4222 | NATS | Message bus (published only by `compose-debug.yaml`) |
-| 8500 | Consul | HTTP API / UI (published only by `compose-debug.yaml`) |
-| 8600/udp | Consul | DNS (published only by `compose-debug.yaml`) |
+| 4222 | NATS | Message bus (published only by `compose.debug.yaml`) |
+| 8500 | Consul | HTTP API / UI (published only by `compose.debug.yaml`) |
+| 8600/udp | Consul | DNS (published only by `compose.debug.yaml`) |
 | 8800 | gnmic | Clustering API (internal) |
 | 8080 | monitor | Monitor web UI and `/api/status` |
 | 57400 | targets | gNMI dial-in port on switches |
