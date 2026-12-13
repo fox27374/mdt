@@ -1,7 +1,20 @@
+# Shared by every service (merged with <<: *mdt).
+x-mdt: &mdt
+  restart: unless-stopped
+  logging:
+    driver: journald
+
+# Services that need no host access. Not for consul: its image entrypoint (su-exec, chown) needs CAP_SETUID/SETGID/CHOWN.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   consul:
+    <<: *mdt
     image: docker.io/hashicorp/consul:2.0.4
     container_name: consul
+    mem_limit: 128m
     networks:
       - gnmic-net
     # Service definitions = gnmic targets (config/consul/targets.hcl), read when GNMIC_CONFIG=mdt-consul.yaml.
@@ -11,15 +24,17 @@ services:
     command: agent -server -ui -node=server-1 -bootstrap-expect=1 -client=0.0.0.0 -config-dir=/consul/targets
 
   gnmic-1: &gnmic
+    <<: [*mdt, *hardened]
     image: ghcr.io/openconfig/gnmic:0.50.0
     container_name: gnmic-1
+    mem_limit: 256m
     environment:
       - GNMIC_INSTANCE_NAME=gnmic-1
       - GNMIC_CLUSTERING_SERVICE_NAME=gnmic-1
     env_file:
       - ./gnmic_env
     volumes:
-      - ./config:/app/config:z
+      - ./config:/app/config:ro,z
     # GNMIC_CONFIG=mdt-consul.yaml (shell or gnmic/.env) reads targets from consul (config/consul/targets.hcl) instead of NetBox.
     command: "subscribe --config /app/config/${GNMIC_CONFIG:-mdt.yaml}"
     networks:
@@ -36,10 +51,12 @@ services:
       - GNMIC_CLUSTERING_SERVICE_NAME=gnmic-2
 
   gnmic-output:
+    <<: [*mdt, *hardened]
     image: ghcr.io/openconfig/gnmic:0.50.0
     container_name: gnmic-output
+    mem_limit: 256m
     volumes:
-      - ./config:/app/config:z
+      - ./config:/app/config:ro,z
     command: "collect --config /app/config/output.yaml"
     networks:
       - gnmic-net
@@ -50,8 +67,10 @@ services:
       - nats
 
   monitor:
+    <<: [*mdt, *hardened]
     build: ./monitor
     container_name: gnmic-monitor
+    mem_limit: 128m
     volumes:
       - ./config/mdt.yaml:/app/config/mdt.yaml:ro,z
     networks:
@@ -71,8 +90,11 @@ services:
       - otel-collector
 
   otel-collector:
+    <<: [*mdt, *hardened]
     image: docker.io/otel/opentelemetry-collector-contrib:0.154.0
     container_name: otel-collector
+    # The otel memory_limiter takes 80% of this (config/otel.yaml limit_percentage).
+    mem_limit: 512m
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     networks:
       - gnmic-net
@@ -89,6 +111,7 @@ services:
       - gnmic-output
 
   node-exporter:
+    <<: *mdt
     image: docker.io/prom/node-exporter:v1.12.1
     container_name: node-exporter
     network_mode: host
@@ -100,6 +123,7 @@ services:
       - --web.listen-address=:9100
 
   podman-exporter:
+    <<: *mdt
     image: quay.io/navidys/prometheus-podman-exporter:v2.0.0
     container_name: podman-exporter
     network_mode: host
@@ -108,7 +132,6 @@ services:
     userns_mode: keep-id
     user: "${PODMAN_UID:-1000}"
     # Exits if the socket is missing at start; retry until the user podman.socket unit has created it.
-    restart: unless-stopped
     environment:
       - HOME=/tmp
       - CONTAINER_HOST=unix:///run/podman/podman.sock
@@ -118,8 +141,10 @@ services:
       - --web.listen-address=:9882
 
   nats:
+    <<: [*mdt, *hardened]
     image: docker.io/nats:2.15.3-alpine3.22
     container_name: nats
+    mem_limit: 128m
     networks:
       - gnmic-net
     command: -m 8222
