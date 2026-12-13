@@ -90,12 +90,16 @@ groups file of the same format as `consul-groups.yaml`.
 
 ## Using an existing OpenTelemetry collector
 
-Remove the otel line from `kustomization.yaml`. The existing in-cluster collector scrapes `gnmic-output.mdt.svc:9273`
-(Prometheus). It needs its own dial-out (`57000/tcp`) and syslog (`514/udp`) receivers and the Splunk pipeline. Use
-`components/otel/files/config.yaml` as the reference for those receivers and pipelines.
+Remove the otel line from `kustomization.yaml`. Then load the add-on `gnmic/config/otel-addon.yaml` into the existing
+in-cluster collector, next to its own config (mount it from a ConfigMap, then `otelcol-contrib --config=<own>.yaml --config=otel-addon.yaml`).
+The add-on has the gnmic pipelines (scrape, dial-out, syslog, Splunk HEC) with mdt-named components, so it does not clash with the
+collector's own. It is generated from `gnmic/config/otel.yaml` by `generate`; do not edit it.
 
-`components/otel/files/config.yaml` is tenant-neutral. It needs only these env vars: `SPLUNK_HEC_TOKEN` and
-`SPLUNK_HEC_ENDPOINT` (required), `PAN_TIMEZONE` and `SPLUNK_HEC_INSECURE_SKIP_VERIFY` (optional, see `gnmic/otel_env.template`).
+The add-on scrapes `gnmic-output.mdt.svc:9273` by default. Set `MDT_GNMIC_OUTPUT` to point elsewhere. Its dial-out (`57000/tcp`)
+and syslog (`9514/udp`) receivers need Services or hostPorts in the collector's pod. Map switch syslog on `514/udp` to `9514/udp`.
+
+The add-on needs only these env vars: `SPLUNK_HEC_TOKEN` and `SPLUNK_HEC_ENDPOINT` (required), and optional
+`PAN_TIMEZONE`, `SPLUNK_HEC_INSECURE_SKIP_VERIFY` and `MDT_GNMIC_OUTPUT` (see `gnmic/otel_env.template`).
 The site of a dial-out switch is its hostname up to the first dash (`site1-sw01` gives `site1`); a hostname without
 a dash gets the site `default`.
 

@@ -41,6 +41,34 @@ for name, _ in blocks:
 print("targets.hcl ok: %d devices" % len(blocks))
 PYEOF
 
+# OTel add-on (config/otel-addon.yaml): up to date (generate --check above), no host-collector parts, every component
+# mdt-named and every pipeline reference defined.
+python3 - "$here" <<'PYEOF'
+import os, re, sys
+here = sys.argv[1]
+text = open(os.path.join(here, "../config/otel-addon.yaml")).read()
+for bad in ("extensions:", "telemetry:", "hostmetrics", "memory_limiter", "prometheus/devices", "health_check"):
+    assert bad not in text, "otel-addon.yaml contains %r" % bad
+assert "${env:MDT_GNMIC_OUTPUT:-gnmic-output.mdt.svc:9273}" in text, "otel-addon.yaml: no MDT_GNMIC_OUTPUT scrape target"
+sections = {}
+for sec in ("receivers", "processors", "exporters"):
+    m = re.search(r"^%s:\n((?:[ #].*\n|\n)*)" % sec, text, re.M)
+    assert m, "otel-addon.yaml: no %s section" % sec
+    sections[sec] = re.findall(r"^  ([^\s#][^:\n]*):$", m.group(1), re.M)
+defined = {c for names in sections.values() for c in names}
+for c in defined:
+    assert re.search(r"/mdt(-[a-z0-9-]+)?$", c), "otel-addon.yaml: component %s is not mdt-named" % c
+svc = text.split("\nservice:\n", 1)[1]
+pipes = re.findall(r"^    ([^\s:][^:\n]*):\n      receivers: \[([^\]]*)\]\n      processors: \[([^\]]*)\]\n      exporters: \[([^\]]*)\]$", svc, re.M)
+assert pipes, "otel-addon.yaml: no pipelines"
+for name, *lists in pipes:
+    assert re.search(r"/mdt(-[a-z0-9-]+)?$", name), "otel-addon.yaml: pipeline %s is not mdt-named" % name
+    for lst in lists:
+        for c in (t.strip() for t in lst.split(",")):
+            assert c in defined, "otel-addon.yaml: pipeline %s refers to undefined %s" % (name, c)
+print("otel-addon ok: %d components, %d pipelines" % (len(defined), len(pipes)))
+PYEOF
+
 # Project version: root VERSION (SemVer) is the source. The monitor copy, the kustomize label and the compose label
 # must equal it; scripts/bump-version writes all four.
 pver="$(< "$here/../../VERSION")"

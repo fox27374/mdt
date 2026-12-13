@@ -187,14 +187,18 @@ Details: [gnmic/k8s/README.md](gnmic/k8s/README.md).
 
 ### 6. Without the bundled OTel collector
 
-An existing collector (for example one in the cluster) replaces `otel-collector`. It must:
+An existing collector (for example one in the cluster) replaces `otel-collector`. Load the ready-made add-on
+[gnmic/config/otel-addon.yaml](gnmic/config/otel-addon.yaml) next to the collector's own config. It has every mdt pipeline
+(metrics, dial-out, syslog) with mdt-named components, so it cannot clash with the host's config:
 
-- scrape `gnmic-output` on port 9273: podman `<host>:9273`, Kubernetes `gnmic-output.mdt.svc:9273`;
-- receive dial-out gRPC on `57000/tcp` and syslog on `514/udp`, if you use them, pointed at its own address;
-- send metrics to `cisco_metrics` and syslog to `cisco_syslog` in Splunk.
+1. Copy `gnmic/config/otel-addon.yaml` into the collector (mount it, or add it to its ConfigMap).
+2. Start the collector with the second config: `otelcol-contrib --config=<own>.yaml --config=otel-addon.yaml`.
+3. Set `SPLUNK_HEC_TOKEN` and `SPLUNK_HEC_ENDPOINT`. Optional: `SPLUNK_HEC_INSECURE_SKIP_VERIFY`, `PAN_TIMEZONE`,
+   and `MDT_GNMIC_OUTPUT` (gnmic-output `host:port`; podman: `<host>:9273`, Kubernetes default `gnmic-output.mdt.svc:9273`).
+4. Expose `57000/tcp` (dial-out) and `514/udp` to the collector's `9514/udp` (syslog), if you use dial-out switches or switch syslog.
 
-Use [gnmic/config/otel.yaml](gnmic/config/otel.yaml) (podman) or [gnmic/k8s/components/otel/files/config.yaml](gnmic/k8s/components/otel/files/config.yaml)
-(Kubernetes) as the reference. See also [Using an existing OpenTelemetry collector](gnmic/k8s/README.md#using-an-existing-opentelemetry-collector).
+The add-on is generated from `gnmic/config/otel.yaml` by `gnmic/k8s/generate`; do not edit it. See also
+[Using an existing OpenTelemetry collector](gnmic/k8s/README.md#using-an-existing-opentelemetry-collector).
 
 ### 7. Optional: dial-out switches
 
@@ -214,6 +218,7 @@ see [Targets & subscriptions](#targets--subscriptions).
 | [config/netbox-targets.tmpl](gnmic/config/netbox-targets.tmpl) | Generated from `consul-groups.yaml`. Turns the NetBox device list into gnmic targets, for the NetBox target source (see [NetBox target source](#netbox-target-source-optional)). |
 | [config/output.yaml](gnmic/config/output.yaml) | The gnmic **output** config: reads from NATS and exposes the Prometheus endpoint. |
 | [config/otel.yaml](gnmic/config/otel.yaml) | The OpenTelemetry **collector** config: receives Cisco model-driven telemetry (`yang_grpc`), scrapes gnmic-output and host metrics, and exports to Splunk HEC. |
+| [config/otel-addon.yaml](gnmic/config/otel-addon.yaml) | Generated from `otel.yaml`: the same pipelines with mdt-named components, for an existing collector (see [Quickstart](#quickstart)). |
 | [gnmic_env.template](gnmic/gnmic_env.template) | Template for device credentials. Copy to `gnmic_env` and fill in. |
 | `gnmic_env` | Actual device credentials (git-ignored). |
 | [otel_env.template](gnmic/otel_env.template) | Template for the collector's Splunk HEC token (`SPLUNK_HEC_TOKEN`). Copy to `otel_env` and fill in. |
