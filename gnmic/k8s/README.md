@@ -45,6 +45,13 @@ new owner, until the leader restarts.
 Upgrading a cluster that still runs the old gnmic StatefulSet: `kubectl apply` does not remove it, so delete it and its
 headless Service once: `kubectl -n mdt delete statefulset/gnmic service/gnmic`.
 
+## Resources, probes and PDB
+
+Every container has memory requests and limits, and no CPU limit so telemetry bursts are not throttled. Each one has a
+liveness and a readiness probe (TCP for the gnmic pods, HTTP for NATS, Consul and the otel health extension). `gnmic-pdb.yaml` keeps
+one gnmic pod up during voluntary disruptions (node drain). The values are starting points, sized for the default
+two-collector setup; check them against `kubectl top pod -n mdt` before changing the replica count.
+
 ## OpenTelemetry collector
 
 - Included through `components: [./components/otel]` in `kustomization.yaml`. Remove that line to disable it.

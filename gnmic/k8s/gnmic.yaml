@@ -22,6 +22,10 @@ spec:
                   matchLabels:
                     app: gnmic
                 topologyKey: kubernetes.io/hostname
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: gnmic
           image: ghcr.io/openconfig/gnmic:0.50.0
@@ -49,6 +53,27 @@ spec:
           ports:
             - name: api
               containerPort: 8800
+          # No CPU limit so telemetry bursts are not throttled.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          livenessProbe:
+            tcpSocket:
+              port: api
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: api
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
             - name: config
               mountPath: /app/config
