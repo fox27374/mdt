@@ -211,7 +211,7 @@ Splunk), and the Splunk dashboards filter by it through the **Site** dropdown. T
   set `site` in `meta` in [config/consul/targets.hcl](gnmic/config/consul/targets.hcl). With the [NetBox target source](#netbox-target-source-optional), `telemetry_site` overrides it.
 - **Dial-out switches** (OTel yang_grpc): the site is the switch hostname up to its first dash, set on every datapoint in `transform/cisco` in
   [config/otel.yaml](gnmic/config/otel.yaml). The switch sends its hostname in upper case: `transform/cisco` lowercases it first
-  (`SITE1-SW01` gives `site1`). A hostname without a dash gets `MDT_DEFAULT_SITE` (default `default`). The switches are listed in
+  (`SITE1-SW01` gives `site1`). A hostname without a dash gets the site `default`, as gnmic targets do. The switches are listed in
   [config/dialout-iosxe.yaml](gnmic/config/dialout-iosxe.yaml).
 - **Syslog** has no site. The syslog panels are not filtered by site.
 - Data sent before the tag was added has no `site` and does not show under any site. There is no backfill, so charts start at the deploy.
@@ -298,8 +298,7 @@ cp otel_env.template otel_env
 ```
 
 `compose.yaml` needs both files: `up` fails if `otel_env` is missing. Optional in `otel_env`: `PAN_TIMEZONE` (time zone of
-PAN-OS log times, default `Europe/Vienna`) and `MDT_DEFAULT_SITE` (site of a dial-out hostname without a dash, default `default`;
-dial-out data only, see [Sites](#sites)).
+PAN-OS log times, default `Europe/Vienna`).
 
 ### 2. Start the stack
 

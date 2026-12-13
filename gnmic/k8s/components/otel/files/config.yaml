@@ -179,11 +179,11 @@ processors:
           - keep_keys(datapoint.attributes, ["source", "interface_name", "interface_mode"]) where metric.name == "cisco.interface-mode_info"
           - keep_keys(datapoint.attributes, ["source", "interface_name", "trunk_vlans"]) where metric.name == "cisco.trunk-vlans_info"
           - keep_keys(datapoint.attributes, ["source", "interface_name", "access_vlan"]) where metric.name == "cisco.access-vlan"
-          # Site (Splunk Site dropdown): the hostname up to its first dash (site1-sw01 -> site1), else MDT_DEFAULT_SITE
+          # Site (Splunk Site dropdown): the hostname up to its first dash (site1-sw01 -> site1), else "default" (same as the gnmic default-site processor)
           # (default "default"). Every datapoint, after the keep_keys above so none drops it.
           - set(datapoint.attributes["site"], datapoint.attributes["source"])
           - replace_pattern(datapoint.attributes["site"], "^([^-]+)-.*$", "$$1")
-          - set(datapoint.attributes["site"], "${env:MDT_DEFAULT_SITE:-default}") where not IsMatch(datapoint.attributes["source"], "-")
+          - set(datapoint.attributes["site"], "default") where not IsMatch(datapoint.attributes["source"], "-")
       # Last: the renames above match on the cisco.* names.
       - context: metric
         statements:
