@@ -14,7 +14,7 @@
    },
    "options": {
     "token": "site",
-    "defaultValue": "ibk-lab",
+    "defaultValue": "*",
     "items": ">frame(label, value) | objects()"
    },
    "context": {
@@ -89,17 +89,6 @@
     "visibility": {
      "hideWhenNoData": true
     }
-   }
-  },
-  "viz_ip": {
-   "type": "splunk.singlevalue",
-   "title": "Management IP",
-   "dataSources": {
-    "primary": "ds_ip"
-   },
-   "options": {
-    "majorColor": "#708794",
-    "majorFontSize": 36
    }
   },
   "viz_cpu": {
@@ -395,7 +384,7 @@
    "type": "ds.search",
    "name": "sites",
    "options": {
-    "query": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label"
+    "query": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label | append [| makeresults | eval label=\"All sites\", value=\"*\"] | fields label value"
    }
   },
   "ds_nodes": {
@@ -417,13 +406,6 @@
    "name": "rates",
    "options": {
     "query": "| `mdt_if_counters($tk_node$,*, $site$)` | `mdt_physical_ports` | `mdt_if_rates` | join type=left node interface [| `mdt_if_status($tk_node$, $site$)` | fields node interface speed] | eval util=round(max(in_bps, out_bps) / speed * 100, 4)"
-   }
-  },
-  "ds_ip": {
-   "type": "ds.search",
-   "name": "ip",
-   "options": {
-    "query": "| mstats latest(_value) WHERE `mdt_metrics_index` metric_name=* extracted_source=\"$tk_node$\" mgmt_ip=* earliest=-1h BY mgmt_ip | fields mgmt_ip | append [| `mdt_cdp(*, $site$)` | where neighbour=lower(\"$tk_node$\") AND ip!=\"\" | eval mgmt_ip=ip | fields mgmt_ip] | head 1"
    }
   },
   "ds_cpu": {
@@ -569,22 +551,12 @@
       }
      },
      {
-      "item": "viz_ip",
+      "item": "viz_cpu",
       "type": "block",
       "position": {
        "x": 0,
        "y": 280,
-       "w": 288,
-       "h": 200
-      }
-     },
-     {
-      "item": "viz_cpu",
-      "type": "block",
-      "position": {
-       "x": 288,
-       "y": 280,
-       "w": 288,
+       "w": 360,
        "h": 200
       }
      },
@@ -592,9 +564,9 @@
       "item": "viz_mem",
       "type": "block",
       "position": {
-       "x": 576,
+       "x": 360,
        "y": 280,
-       "w": 288,
+       "w": 360,
        "h": 200
       }
      },
@@ -602,9 +574,9 @@
       "item": "viz_poe",
       "type": "block",
       "position": {
-       "x": 864,
+       "x": 720,
        "y": 280,
-       "w": 288,
+       "w": 360,
        "h": 200
       }
      },
@@ -612,9 +584,9 @@
       "item": "viz_ports_up",
       "type": "block",
       "position": {
-       "x": 1152,
+       "x": 1080,
        "y": 280,
-       "w": 288,
+       "w": 360,
        "h": 200
       }
      },

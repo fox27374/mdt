@@ -22,7 +22,7 @@
    },
    "options": {
     "token": "site",
-    "defaultValue": "ibk-lab",
+    "defaultValue": "*",
     "items": ">frame(label, value) | objects()"
    },
    "context": {
@@ -441,7 +441,7 @@
    "type": "ds.search",
    "name": "sites",
    "options": {
-    "query": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label"
+    "query": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label | append [| makeresults | eval label=\"All sites\", value=\"*\"] | fields label value"
    }
   },
   "ds_wlc": {

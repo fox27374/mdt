@@ -22,7 +22,7 @@
    },
    "options": {
     "token": "site",
-    "defaultValue": "ibk-lab",
+    "defaultValue": "*",
     "items": ">frame(label, value) | objects()"
    },
    "context": {
@@ -93,17 +93,6 @@
       "value": "#dc4e41"
      }
     ]
-   }
-  },
-  "viz_ip": {
-   "type": "splunk.singlevalue",
-   "title": "Management IP",
-   "dataSources": {
-    "primary": "ds_ip"
-   },
-   "options": {
-    "majorColor": "#708794",
-    "majorFontSize": 36
    }
   },
   "viz_cpu_now": {
@@ -304,7 +293,7 @@
    "type": "ds.search",
    "name": "sites",
    "options": {
-    "query": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label"
+    "query": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label | append [| makeresults | eval label=\"All sites\", value=\"*\"] | fields label value"
    }
   },
   "ds_wlc": {
@@ -312,13 +301,6 @@
    "name": "wlc",
    "options": {
     "query": "| mcatalog values(extracted_source) as wlc WHERE `mdt_metrics_index` site=\"$site$\" metric_name=mdt_wl_info_ap_ip_addr | mvexpand wlc"
-   }
-  },
-  "ds_ip": {
-   "type": "ds.search",
-   "name": "ip",
-   "options": {
-    "query": "| mstats latest(_value) WHERE `mdt_metrics_index` site=\"$site$\" extracted_source=\"$wlc$\" metric_name=mdt_xe_cpu_stats_one_minute mgmt_ip=* earliest=-1h BY mgmt_ip | fields mgmt_ip | head 1"
    }
   },
   "ds_clients_now": {
@@ -489,22 +471,12 @@
     },
     "structure": [
      {
-      "item": "viz_ip",
+      "item": "viz_clients_now",
       "type": "block",
       "position": {
        "x": 0,
        "y": 0,
-       "w": 288,
-       "h": 130
-      }
-     },
-     {
-      "item": "viz_clients_now",
-      "type": "block",
-      "position": {
-       "x": 288,
-       "y": 0,
-       "w": 288,
+       "w": 360,
        "h": 130
       }
      },
@@ -512,9 +484,9 @@
       "item": "viz_aps",
       "type": "block",
       "position": {
-       "x": 576,
+       "x": 360,
        "y": 0,
-       "w": 288,
+       "w": 360,
        "h": 130
       }
      },
@@ -522,9 +494,9 @@
       "item": "viz_cpu_now",
       "type": "block",
       "position": {
-       "x": 864,
+       "x": 720,
        "y": 0,
-       "w": 288,
+       "w": 360,
        "h": 130
       }
      },
@@ -532,9 +504,9 @@
       "item": "viz_mem_now",
       "type": "block",
       "position": {
-       "x": 1152,
+       "x": 1080,
        "y": 0,
-       "w": 288,
+       "w": 360,
        "h": 130
       }
      },

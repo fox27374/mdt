@@ -67,10 +67,9 @@ follow an override too.
 Every metric has a `site` dimension (set in `gnmic/config/mdt.yaml` and `gnmic/config/otel.yaml`, see the root README). The
 **Site** dropdown on each dashboard picks the site, and the searches on that dashboard read only that site:
 
-- The default is `ibk-lab`. The list comes from `mcatalog values(site)` over the metrics index.
-- Network Overview has no All choice: its topology and health panels show one site.
-- Client Search and Telemetry Ingest have an **All sites** choice (`*`).
-- Wireless Overview, Wireless Client Details, Switch Details, Interface Details and Firewall Details show one site. Their device dropdown lists the devices of that site.
+- The default is `*` (**All sites**). The list comes from `mcatalog values(site)` over the metrics index, plus the All sites choice (`*`).
+- Network Overview's topology and health panels follow the choice: one site, or all sites together.
+- Every dashboard has an **All sites** choice (`*`). Their device dropdown lists the devices of the picked site (all sites with `*`).
 - Drilldowns pass the site on (`form.site`), so a link from one site lands on that site.
 - Syslog has no site: the syslog panels show the events of the device, whatever its site.
 - Data from before the `site` tag was deployed has no site and shows under no choice. Charts start at the deploy.

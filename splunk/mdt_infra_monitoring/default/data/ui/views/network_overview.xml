@@ -2,18 +2,18 @@
   <label>Network Overview</label>
   <!-- Tabs: a link input shows either the overview rows or the topology settings row -->
   <fieldset submitButton="false">
-    <!-- Site: one telemetry site (no All). Every search below filters on it, and the drilldowns pass it on. -->
+    <!-- Site: one telemetry site, or All sites (*). Every search below filters on it, and the drilldowns pass it on. -->
     <input type="dropdown" token="site" searchWhenChanged="true">
       <label>Site</label>
       <search>
-        <query>| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | sort site | fields site</query>
+        <query>| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label | append [| makeresults | eval label="All sites", value="*"] | fields label value</query>
         <earliest>-7d</earliest>
         <latest>now</latest>
       </search>
-      <fieldForLabel>site</fieldForLabel>
-      <fieldForValue>site</fieldForValue>
-      <default>ibk-lab</default>
-      <initialValue>ibk-lab</initialValue>
+      <fieldForLabel>label</fieldForLabel>
+      <fieldForValue>value</fieldForValue>
+      <default>*</default>
+      <initialValue>*</initialValue>
     </input>
     <input type="link" token="tab">
       <label></label>
@@ -361,7 +361,7 @@
       <html>
         <!-- Filled by appserver/static/topology_settings.js, which reads and writes the mdt_device_roles KV store collection over REST -->
         <div id="roles-form">
-          <input id="roles-pattern" type="text" placeholder="pattern, for example ibk-lab-sw*" />
+          <input id="roles-pattern" type="text" placeholder="pattern, for example site1-sw*" />
           <select id="roles-role">
             <option>core</option>
             <option>distribution</option>

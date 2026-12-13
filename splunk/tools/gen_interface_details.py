@@ -111,7 +111,7 @@ COMPARE = (
 )
 
 bases = {
-    "ds_sites": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label",
+    "ds_sites": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label | append [| makeresults | eval label=\"All sites\", value=\"*\"] | fields label value",
     "ds_nodes": "| `mdt_nodes($global_time.earliest$, $site$)`",
     # Port-channels are listed after the front-panel ports, so a port-channel opened from Switch Details is in the dropdown.
     "ds_ifaces": f"| `mdt_if_status({N}, $site$)` {slots} | fields interface "
@@ -190,7 +190,7 @@ viz = {
 
 inputs = {
     "input_site": {"type": "input.dropdown", "title": "Site", "dataSources": {"primary": "ds_sites"},
-                   "options": {"token": "site", "defaultValue": "ibk-lab", "items": ">frame(label, value) | objects()"},
+                   "options": {"token": "site", "defaultValue": "*", "items": ">frame(label, value) | objects()"},
                    "context": {"label": ">primary | seriesByName(\"label\") | renameSeries(\"label\")",
                                "value": ">primary | seriesByName(\"value\") | renameSeries(\"value\")"}},
     "input_time": {"type": "input.timerange", "title": "Time range",
