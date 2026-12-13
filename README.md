@@ -67,6 +67,14 @@ flowchart LR
 Pick one target source (NetBox or Consul) and one export path (the bundled OTel collector, or an existing one).
 Then follow the steps. Each step links to the detailed section.
 
+Get the code on the machine you deploy from (all paths below are relative to the repo root). Use the latest release tag:
+
+```bash
+git clone https://github.com/fox27374/mdt.git && cd mdt
+git checkout "$(git describe --tags --abbrev=0)"    # latest release
+# without git: download and unpack the release archive from https://github.com/fox27374/mdt/releases
+```
+
 ### 1. Prerequisites (all variants)
 
 - **Devices**: gNMI enabled and a telemetry user, see [Switch configuration](#switch-configuration) and
@@ -161,7 +169,7 @@ The monitor UI is at `http://<host>:8080`.
 
 ### 5. Kubernetes
 
-Needs `kubectl` with kustomize (`kubectl apply -k`) and a cluster. With the bundled OTel collector, the node that runs
+Needs `kubectl` with kustomize (`kubectl apply -k`) and a cluster (k3s: its kubeconfig is root-only, so use `sudo kubectl` or set `KUBECONFIG`). With the bundled OTel collector, the node that runs
 it must allow hostPort 57000 and 514.
 
 1. Create the namespace and secrets from the files in step 3 (run from the repo root):
