@@ -617,9 +617,7 @@ processors:
 
   # Site of a target without one (no dash in its name, no site override from the loader). Last in the nats output chain,
   # so every event has a site tag when it leaves gnmic. Targets with a site keep it.
-  # shortcut: gnmic 0.50 processors see no environment ($ENV and env are empty, ${VAR} is not expanded), so the default is
-  # fixed "default" and MDT_DEFAULT_SITE is read by the otel collector only (config/otel.yaml). Upgrade: read the env here
-  # once gnmic exposes it.
+  # Fixed "default", the same as otel.yaml transform/cisco for dial-out switches (gnmic 0.50 processors see no environment).
   default-site:
     event-jq:
       expression: |
