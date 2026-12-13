@@ -1,0 +1,11 @@
+# Without the bundled OTel collector (an existing collector scrapes gnmic-output :9273, see README "Using an existing OpenTelemetry collector").
+# podman-compose -f compose.yaml -f compose.no-otel.yaml up -d consul nats gnmic-1 gnmic-2 gnmic-output node-exporter podman-exporter monitor
+# Name the services: otel-collector is still defined in compose.yaml and a bare `up` would start it.
+# !override, not !reset: podman-compose 1.6 drops the list that follows !reset (checked with `config`).
+services:
+  monitor:
+    depends_on: !override [consul, nats, node-exporter, podman-exporter]
+    environment:
+      # Empty turns the monitor's collector check off (gnmic/monitor/main.go otelURLs).
+      - OTEL_HEALTH_URL=
+      - OTEL_METRICS_URL=
