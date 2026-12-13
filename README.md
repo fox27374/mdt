@@ -73,9 +73,9 @@ Then follow the steps. Each step links to the detailed section.
   [Targets & subscriptions](#targets--subscriptions):
   - IOS-XE and C9800: user with privilege 15; gNMI on port 57400.
   - NX-OS: user with role `network-admin`; gNMI on port 57400.
-  - WLC: gNMI on port 57400.
+  - WLC (C9800): user with privilege 15; gNMI on port 57400.
   - PAN-OS: OpenConfig plugin 2.1.1 or later; gNMI on port 9339.
-- **Splunk** (only with the bundled OTel collector; an existing collector's Splunk pipeline must write to the same indexes):
+- **Splunk** (both export paths; with an existing collector, the add-on in step 6 writes to the same indexes):
   - Metrics index `cisco_metrics`, events index `cisco_syslog`, and `pan_logs` if firewalls send syslog.
   - A HEC token that is allowed to write to these indexes.
   - The app [splunk/](splunk/README.md): run `scripts/splunk-package`, then install the `.spl` in Splunk Web
@@ -202,8 +202,8 @@ The add-on is generated from `gnmic/config/otel.yaml` by `gnmic/k8s/generate`; d
 
 ### 7. Optional: dial-out switches
 
-IOS-XE switches before 17.12 send gRPC dial-out instead of gNMI dial-in. Apply their subscriptions with `scripts/dialout-apply`,
-see [Targets & subscriptions](#targets--subscriptions).
+IOS-XE switches that are not gnmic targets can push the same data by gRPC dial-out to the collector's port 57000.
+Apply their subscriptions with `scripts/dialout-apply`, see [Targets & subscriptions](#targets--subscriptions).
 
 ## Files
 
