@@ -25,3 +25,9 @@ components:
   - ./components/consul
   # Targets from consul service definitions (components/targets-consul) instead of NetBox. Uncomment to enable.
   # - ./components/targets-consul
+# Project version (root VERSION); scripts/bump-version rewrites it. Not in selectors, so a bump does not touch immutable Deployment selectors.
+labels:
+  - pairs:
+      app.kubernetes.io/version: "2.0.0"
+    includeSelectors: false
+    includeTemplates: true

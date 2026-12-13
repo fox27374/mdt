@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Set the project version everywhere it is written: root VERSION, gnmic/monitor/VERSION (go:embed copy),
+# the kustomize label and the compose label. Does not commit or tag.
+# Usage: scripts/bump-version X.Y.Z
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+[[ $# -eq 1 ]] || { echo "usage: scripts/bump-version X.Y.Z" >&2; exit 2; }
+v="$1"
+[[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bump-version: '$v' is not SemVer X.Y.Z" >&2; exit 2; }
+
+printf '%s\n' "$v" > VERSION
+cp VERSION gnmic/monitor/VERSION
+
+# Both files are plain text; perl -pi works the same on macOS and Linux (unlike sed -i).
+perl -pi -e 's/(app\.kubernetes\.io\/version: ")[^"]*(")/${1}'"$v"'${2}/' gnmic/k8s/kustomization.yaml
+perl -pi -e 's/(io\.mdt\.version: ")[^"]*(")/${1}'"$v"'${2}/' gnmic/compose.yaml
+
+echo "bumped to $v:"
+printf '  %s\n' VERSION gnmic/monitor/VERSION gnmic/k8s/kustomization.yaml gnmic/compose.yaml

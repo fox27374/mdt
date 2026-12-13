@@ -561,6 +561,17 @@ without restarting Splunk. Edits made in Splunk Web land in the app's `local/` f
 override the repo version, so the script refuses to deploy while `local/` holds any view: copy
 the edited view into the repo, delete it on the host, then deploy.
 
+## Versioning
+
+- One SemVer number lives in [`VERSION`](VERSION). The monitor UI header, the gnmic monitor copy (`gnmic/monitor/VERSION`), the kustomize label `app.kubernetes.io/version` and the compose label `io.mdt.version` all carry it; `gnmic/k8s/check` fails when they differ.
+- Every PR that changes what gets deployed bumps it: `scripts/bump-version X.Y.Z`. Patch for a fix, minor for a feature, major for a breaking change. Docs-only PRs do not bump.
+- After merge, tag the commit `vX.Y.Z` and publish a GitHub release.
+- See the running version:
+  - Kubernetes: `kubectl -n mdt get pods -L app.kubernetes.io/version`
+  - Compose: `podman ps --format '{{.Names}} {{index .Labels "io.mdt.version"}}'`
+  - Monitor: the version in the UI header.
+- The Splunk app (`splunk/mdt_infra_monitoring/default/app.conf`) keeps its own version.
+
 ## Ports
 
 | Port | Service | Purpose |
