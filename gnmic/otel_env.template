@@ -5,3 +5,5 @@ SPLUNK_HEC_ENDPOINT=https://splunk.example.com:8088/services/collector
 # PAN_TIMEZONE=Europe/Vienna
 # Optional: false (default) verifies the HEC certificate; set true only for a self-signed Splunk
 # SPLUNK_HEC_INSECURE_SKIP_VERIFY=true
+# Optional: gnmic-output host:port for config/otel-addon.yaml (default gnmic-output.mdt.svc:9273; podman: <host>:9273)
+# MDT_GNMIC_OUTPUT=gnmic-output.mdt.svc:9273

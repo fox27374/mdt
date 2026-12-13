@@ -7,6 +7,8 @@ and an **OpenTelemetry collector**, and stores it in **Splunk**.
 The whole stack is built around [gnmic](https://gnmic.openconfig.net/) and runs as a set
 of Podman containers managed with `podman-compose`. A Kubernetes (kustomize) variant of the same stack is in [gnmic/k8s/](gnmic/k8s/README.md).
 
+New here? Start with the [Quickstart](#quickstart).
+
 ## Architecture
 
 ```mermaid
@@ -60,6 +62,149 @@ flowchart LR
    and the configuration file to assemble a live status view of the entire pipeline,
    exposed as both a web UI and a JSON API on `:8080`.
 
+## Quickstart
+
+Pick one target source (NetBox or Consul) and one export path (the bundled OTel collector, or an existing one).
+Then follow the steps. Each step links to the detailed section.
+
+### 1. Prerequisites (all variants)
+
+- **Devices**: gNMI enabled and a telemetry user, see [Switch configuration](#switch-configuration) and
+  [Targets & subscriptions](#targets--subscriptions):
+  - IOS-XE and C9800: user with privilege 15; gNMI on port 57400.
+  - NX-OS: user with role `network-admin`; gNMI on port 57400.
+  - WLC (C9800): user with privilege 15; gNMI on port 57400.
+  - PAN-OS: OpenConfig plugin 2.1.1 or later; gNMI on port 9339.
+- **Splunk** (both export paths; with an existing collector, the add-on in step 6 writes to the same indexes):
+  - Metrics index `cisco_metrics`, events index `cisco_syslog`, and `pan_logs` if firewalls send syslog.
+  - A HEC token that is allowed to write to these indexes.
+  - The app [splunk/](splunk/README.md): run `scripts/splunk-package`, then install the `.spl` in Splunk Web
+    (Apps > Manage Apps > Install app from file). Also install the Splunkbase app Network Diagram Viz.
+
+### 2. Choose the target source
+
+- **NetBox** (default): devices come from NetBox. See [NetBox target source](#netbox-target-source-optional).
+  Set `NETBOX_URL` and `NETBOX_TOKEN` in step 3.
+- **Consul**: no NetBox. Edit `gnmic/config/consul/targets.hcl`, one `services` block per device:
+
+  ```hcl
+  services {
+    name = "gnmi-iosxe"    # group: gnmi-iosxe, gnmi-nxos, gnmi-wlc or gnmi-panos
+    id = "site1-sw01"      # target name, lowercase
+    address = "192.0.2.11"
+    port = 57400
+    meta = {
+      site = "site1"
+    }
+  }
+  ```
+
+  Then run `python3 gnmic/k8s/generate` from the repo root. It copies the file for Kubernetes. See [Target sources](#target-sources).
+
+### 3. Credentials
+
+From the repo root:
+
+```bash
+cp gnmic/gnmic_env.template gnmic/gnmic_env      # edit: SWITCH_*, FW_*, and NETBOX_URL/NETBOX_TOKEN for NetBox
+cp gnmic/otel_env.template gnmic/otel_env        # only with the bundled OTel collector: SPLUNK_HEC_TOKEN, SPLUNK_HEC_ENDPOINT
+```
+
+Set `SPLUNK_HEC_INSECURE_SKIP_VERIFY=true` in `otel_env` only for a self-signed Splunk. Both files are git-ignored.
+
+### 4. Podman
+
+Needs `podman` and `podman-compose` 1.3 or later. One-time host prep (see [Rootless podman socket at boot](#rootless-podman-socket-at-boot)):
+
+```bash
+systemctl --user enable --now podman.socket      # socket for podman-exporter
+loginctl enable-linger $USER                     # user services keep running after logout
+systemctl --user enable podman-restart.service   # containers restart after reboot
+```
+
+With the bundled OTel collector, syslog uses host port 514, so allow unprivileged ports from 514 up:
+
+```bash
+echo 'net.ipv4.ip_unprivileged_port_start=514' | sudo tee /etc/sysctl.d/90-mdt-syslog-port.conf
+sudo sysctl --system
+```
+
+Start the stack from `gnmic/`. Pick the command for your variant:
+
+```bash
+cd gnmic
+
+# NetBox + bundled OTel collector
+PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false up -d
+
+# Consul targets + bundled OTel collector
+echo GNMIC_CONFIG=mdt-consul.yaml > .env
+PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false up -d
+
+# NetBox, existing OTel collector (no otel_env needed)
+PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false -f compose.yaml -f compose.no-otel.yaml up -d consul nats gnmic-1 gnmic-2 gnmic-output node-exporter podman-exporter monitor
+
+# Consul targets, existing OTel collector
+echo GNMIC_CONFIG=mdt-consul.yaml > .env
+PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false -f compose.yaml -f compose.no-otel.yaml up -d consul nats gnmic-1 gnmic-2 gnmic-output node-exporter podman-exporter monitor
+```
+
+Verify:
+
+```bash
+podman ps                                                  # every service Up
+podman exec consul consul kv get -recurse gnmic/mdt/targets/   # one key per target, value = owning gnmic instance
+curl -s localhost:9273/metrics | head                      # gnmic-output metrics
+```
+
+The monitor UI is at `http://<host>:8080`.
+
+### 5. Kubernetes
+
+Needs `kubectl` with kustomize (`kubectl apply -k`) and a cluster. With the bundled OTel collector, the node that runs
+it must allow hostPort 57000 and 514.
+
+1. Create the namespace and secrets from the files in step 3 (run from the repo root):
+
+   ```bash
+   kubectl create namespace mdt
+   kubectl -n mdt create secret generic gnmic-env --from-env-file=gnmic/gnmic_env
+   kubectl -n mdt create secret generic otel-env --from-env-file=gnmic/otel_env   # only with the bundled OTel collector
+   ```
+
+2. Edit the `components:` list in `gnmic/k8s/kustomization.yaml`:
+   - Remove `- ./components/otel` for an existing OTel collector.
+   - For Consul targets, uncomment `# - ./components/targets-consul`, then run `python3 gnmic/k8s/generate`.
+3. Deploy and verify:
+
+   ```bash
+   kubectl apply -k gnmic/k8s
+   kubectl -n mdt get pods -L app.kubernetes.io/version
+   kubectl -n mdt exec deploy/consul -- consul kv get -recurse gnmic/mdt/targets/
+   ```
+
+Details: [gnmic/k8s/README.md](gnmic/k8s/README.md).
+
+### 6. Without the bundled OTel collector
+
+An existing collector (for example one in the cluster) replaces `otel-collector`. Load the ready-made add-on
+[gnmic/config/otel-addon.yaml](gnmic/config/otel-addon.yaml) next to the collector's own config. It has every mdt pipeline
+(metrics, dial-out, syslog) with mdt-named components, so it cannot clash with the host's config:
+
+1. Copy `gnmic/config/otel-addon.yaml` into the collector (mount it, or add it to its ConfigMap).
+2. Start the collector with the second config: `otelcol-contrib --config=<own>.yaml --config=otel-addon.yaml`.
+3. Set `SPLUNK_HEC_TOKEN` and `SPLUNK_HEC_ENDPOINT`. Optional: `SPLUNK_HEC_INSECURE_SKIP_VERIFY`, `PAN_TIMEZONE`,
+   and `MDT_GNMIC_OUTPUT` (gnmic-output `host:port`; podman: `<host>:9273`, Kubernetes default `gnmic-output.mdt.svc:9273`).
+4. Expose `57000/tcp` (dial-out) and `514/udp` to the collector's `9514/udp` (syslog), if you use dial-out switches or switch syslog.
+
+The add-on is generated from `gnmic/config/otel.yaml` by `gnmic/k8s/generate`; do not edit it. See also
+[Using an existing OpenTelemetry collector](gnmic/k8s/README.md#using-an-existing-opentelemetry-collector).
+
+### 7. Optional: dial-out switches
+
+IOS-XE switches that are not gnmic targets can push the same data by gRPC dial-out to the collector's port 57000.
+Apply their subscriptions with `scripts/dialout-apply`, see [Targets & subscriptions](#targets--subscriptions).
+
 ## Files
 
 | File | Purpose |
@@ -73,6 +218,7 @@ flowchart LR
 | [config/netbox-targets.tmpl](gnmic/config/netbox-targets.tmpl) | Generated from `consul-groups.yaml`. Turns the NetBox device list into gnmic targets, for the NetBox target source (see [NetBox target source](#netbox-target-source-optional)). |
 | [config/output.yaml](gnmic/config/output.yaml) | The gnmic **output** config: reads from NATS and exposes the Prometheus endpoint. |
 | [config/otel.yaml](gnmic/config/otel.yaml) | The OpenTelemetry **collector** config: receives Cisco model-driven telemetry (`yang_grpc`), scrapes gnmic-output and host metrics, and exports to Splunk HEC. |
+| [config/otel-addon.yaml](gnmic/config/otel-addon.yaml) | Generated from `otel.yaml`: the same pipelines with mdt-named components, for an existing collector (see [Quickstart](#quickstart)). |
 | [gnmic_env.template](gnmic/gnmic_env.template) | Template for device credentials. Copy to `gnmic_env` and fill in. |
 | `gnmic_env` | Actual device credentials (git-ignored). |
 | [otel_env.template](gnmic/otel_env.template) | Template for the collector's Splunk HEC token (`SPLUNK_HEC_TOKEN`). Copy to `otel_env` and fill in. |
