@@ -317,7 +317,7 @@ pod (`--userns and --pod cannot be set together`). `--in-pod false` runs the ser
 without a pod. `PODMAN_UID` and `XDG_RUNTIME_DIR` point `podman-exporter` at your rootless
 podman socket (see [Container metrics](#container-metrics)).
 
-Restart after reboot needs `systemctl --user enable podman-restart.service` and `loginctl enable-linger <user>`. Logs go to journald: `journalctl --user CONTAINER_NAME=gnmic-1`, or `podman logs gnmic-1`.
+Restart after reboot needs `systemctl --user enable podman-restart.service` and `loginctl enable-linger <user>`. Logs go to journald (rotated by journald): read them with `podman logs gnmic-1`.
 
 #### Replacing a single service
 
