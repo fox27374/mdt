@@ -298,7 +298,7 @@ cp otel_env.template otel_env
 ```
 
 `compose.yaml` needs both files: `up` fails if `otel_env` is missing. Optional in `otel_env`: `PAN_TIMEZONE` (time zone of
-PAN-OS log times, default `Europe/Vienna`).
+PAN-OS log times, default `Europe/Vienna`) and `SPLUNK_HEC_INSECURE_SKIP_VERIFY` (default `false`; `true` only for a self-signed Splunk).
 
 ### 2. Start the stack
 
@@ -351,8 +351,7 @@ PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod f
 ### 3. Verify
 
 - Prometheus metrics: <http://localhost:9273/metrics>
-- Consul UI (cluster/target ownership): <http://localhost:8500>
-- NATS: `localhost:4222`
+- Consul UI and NATS are not published on the host by `compose.yaml`; they stay on `gnmic-net`. `compose-debug.yaml` publishes them: Consul UI (cluster/target ownership) <http://localhost:8500>, NATS `localhost:4222`. Otherwise run the tool inside the container, e.g. `podman exec consul consul members`.
 
 ### Maintainer scripts
 
@@ -373,7 +372,7 @@ The `otel-collector` service runs the pinned `otel/opentelemetry-collector-contr
 - serves that dial-out data as Prometheus metrics on host port **9464** (`/metrics`), next to the dial-in data on 9273,
 - scrapes gnmic-output (`gnmic-output:9273`) in three jobs (30s, 60s, 300s), each keeping the subscriptions with that
   sample-interval, so every sample is stored once, and collects host metrics from the host root mounted at `/hostfs`,
-- exports the metrics to Splunk HEC. The token is read from `SPLUNK_HEC_TOKEN` in `gnmic/otel_env` (git-ignored), the URL from `SPLUNK_HEC_ENDPOINT` (required, e.g. `https://splunk.example.com:8088/services/collector`).
+- exports the metrics to Splunk HEC. The token is read from `SPLUNK_HEC_TOKEN` in `gnmic/otel_env` (git-ignored), the URL from `SPLUNK_HEC_ENDPOINT` (required, e.g. `https://splunk.example.com:8088/services/collector`). The HEC certificate is verified; set `SPLUNK_HEC_INSECURE_SKIP_VERIFY=true` in `otel_env` only for a self-signed Splunk.
 
 Inside the compose network it serves the health check on `:13133` and its own Prometheus self-telemetry on `:8888/metrics`. The monitor reads both (see [Environment variables](#environment-variables)).
 
@@ -571,9 +570,9 @@ the edited view into the repo, delete it on the host, then deploy.
 | 8888 | otel-collector | Collector self-telemetry, `/metrics` (internal) |
 | 9100 | node-exporter | Host metrics endpoint |
 | 9882 | podman-exporter | Container metrics endpoint |
-| 4222 | NATS | Message bus |
-| 8500 | Consul | HTTP API / UI |
-| 8600/udp | Consul | DNS |
+| 4222 | NATS | Message bus (published only by `compose-debug.yaml`) |
+| 8500 | Consul | HTTP API / UI (published only by `compose-debug.yaml`) |
+| 8600/udp | Consul | DNS (published only by `compose-debug.yaml`) |
 | 8800 | gnmic | Clustering API (internal) |
 | 8080 | monitor | Monitor web UI and `/api/status` |
 | 57400 | targets | gNMI dial-in port on switches |

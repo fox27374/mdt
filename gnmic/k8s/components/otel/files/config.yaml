@@ -2,10 +2,6 @@
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
-  pprof:
-    endpoint: 0.0.0.0:1777
-  zpages:
-    endpoint: 0.0.0.0:55679
 
 receivers:
   yang_grpc:
@@ -65,6 +61,12 @@ receivers:
 
 
 processors:
+  # First in every pipeline: refuses data before the collector runs out of memory (limits from the container's cgroup).
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+
   batch:
 
   # The event Splunk gets, as Cribl sent it: {"message", "severity", "message_type"}, host = switch or firewall name
@@ -200,7 +202,7 @@ exporters:
     token: "${env:SPLUNK_HEC_TOKEN}"
     endpoint: "${env:SPLUNK_HEC_ENDPOINT}"
     tls:
-      insecure_skip_verify: true
+      insecure_skip_verify: ${env:SPLUNK_HEC_INSECURE_SKIP_VERIFY:-false}
     source: "otel:syslog"
     sourcetype: "json"
     index: "cisco_syslog"
@@ -210,11 +212,11 @@ exporters:
   prometheus/devices:
     endpoint: 0.0.0.0:9464
 
-  splunk_hec/splunkfree:
+  splunk_hec/mdt:
     token: "${env:SPLUNK_HEC_TOKEN}"
     endpoint: "${env:SPLUNK_HEC_ENDPOINT}"
     tls:
-      insecure_skip_verify: true
+      insecure_skip_verify: ${env:SPLUNK_HEC_INSECURE_SKIP_VERIFY:-false}
     source: "otel"
     sourcetype: "otel"
     index: "cisco_metrics"
@@ -232,14 +234,14 @@ service:
   pipelines:
     metrics:
       receivers: [prometheus/gnmic]
-      processors: [batch]
-      exporters: [splunk_hec/splunkfree]
-    metrics/test:
+      processors: [memory_limiter, batch]
+      exporters: [splunk_hec/mdt]
+    metrics/dialout:
       receivers: [yang_grpc]
-      processors: [transform/cisco-names, filter/cisco, transform/cisco, batch]
-      exporters: [splunk_hec/splunkfree, prometheus/devices]
+      processors: [memory_limiter, transform/cisco-names, filter/cisco, transform/cisco, batch]
+      exporters: [splunk_hec/mdt, prometheus/devices]
     logs/syslog:
       receivers: [udp_log/syslog]
-      processors: [transform/syslog, batch]
+      processors: [memory_limiter, transform/syslog, batch]
       exporters: [splunk_hec/syslog]
-  extensions: [health_check, pprof, zpages]
+  extensions: [health_check]

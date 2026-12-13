@@ -31,9 +31,9 @@ func TestParseOtelMetricsFixtures(t *testing.T) {
 	at := time.Date(2026, 10, 22, 5, 0, 0, 0, time.UTC)
 	s := loadOtelSample(t, "otel_metrics.txt", at)
 
-	e, ok := s.Exporters["splunk_hec/splunkfree"]
+	e, ok := s.Exporters["splunk_hec/mdt"]
 	if !ok {
-		t.Fatalf("exporter splunk_hec/splunkfree missing: %v", s.Exporters)
+		t.Fatalf("exporter splunk_hec/mdt missing: %v", s.Exporters)
 	}
 	if e.Sent != 865910 || e.Failed != 57964 || e.QueueSize != 0 || e.QueueCap != 1000 {
 		t.Errorf("exporter = %+v, want sent 865910 failed 57964 queue 0/1000", e)

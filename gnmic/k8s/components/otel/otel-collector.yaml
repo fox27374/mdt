@@ -58,6 +58,3 @@ spec:
     - name: metrics
       port: 9464
       targetPort: metrics
-    - name: health
-      port: 13133
-      targetPort: health

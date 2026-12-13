@@ -88,7 +88,7 @@ Remove the otel line from `kustomization.yaml`. The existing in-cluster collecto
 `components/otel/files/config.yaml` as the reference for those receivers and pipelines.
 
 `components/otel/files/config.yaml` is tenant-neutral. It needs only these env vars: `SPLUNK_HEC_TOKEN` and
-`SPLUNK_HEC_ENDPOINT` (required), `PAN_TIMEZONE` (optional, see `gnmic/otel_env.template`).
+`SPLUNK_HEC_ENDPOINT` (required), `PAN_TIMEZONE` and `SPLUNK_HEC_INSECURE_SKIP_VERIFY` (optional, see `gnmic/otel_env.template`).
 The site of a dial-out switch is its hostname up to the first dash (`site1-sw01` gives `site1`); a hostname without
 a dash gets the site `default`.
 

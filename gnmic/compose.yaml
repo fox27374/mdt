@@ -4,9 +4,6 @@ services:
     container_name: consul
     networks:
       - gnmic-net
-    ports:
-      - 8500:8500
-      - 8600:8600/udp
     # Service definitions = gnmic targets (config/consul/targets.hcl), read when GNMIC_CONFIG=mdt-consul.yaml.
     volumes:
       # Own dir, not /consul/config: the image entrypoint chowns that one and exits on a read-only mount.
@@ -125,8 +122,6 @@ services:
     container_name: nats
     networks:
       - gnmic-net
-    ports:
-      - "4222:4222"
     command: -m 8222
 
 networks:
