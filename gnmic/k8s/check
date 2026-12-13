@@ -41,6 +41,18 @@ for name, _ in blocks:
 print("targets.hcl ok: %d devices" % len(blocks))
 PYEOF
 
+# Project version: root VERSION (SemVer) is the source. The monitor copy, the kustomize label and the compose label
+# must equal it; scripts/bump-version writes all four.
+pver="$(< "$here/../../VERSION")"
+[[ "$pver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "check: root VERSION '$pver' is not SemVer X.Y.Z" >&2; exit 1; }
+for pair in "gnmic/monitor/VERSION|$(< "$here/../monitor/VERSION")" \
+  "gnmic/k8s/kustomization.yaml|$(sed -n 's/^ *app\.kubernetes\.io\/version: "\([^"]*\)"$/\1/p' "$here/kustomization.yaml")" \
+  "gnmic/compose.yaml|$(sed -n 's/^ *io\.mdt\.version: "\([^"]*\)"$/\1/p' "$here/../compose.yaml")"; do
+  f="${pair%%|*}"; got="${pair#*|}"
+  [[ "$got" == "$pver" ]] || { echo "check: $f has version '$got', root VERSION is '$pver' (run scripts/bump-version $pver)" >&2; exit 1; }
+done
+echo "check: version $pver consistent"
+
 if python3 -c 'import yaml' 2>/dev/null; then
   python3 - "$here" <<'PYEOF'
 import glob, os, re, sys, yaml
@@ -159,5 +171,37 @@ for name in netbox-otel netbox-plain consul-otel consul-plain; do
     inC && inl && /^            memory: / { lm[n] = 1 }
     END { flush(); exit fail }
   ' "$r" || { echo "check: $name: a Deployment container lacks a memory limit, a probe or a pinned image tag" >&2; exit 1; }
+done
+
+# Version label (awk, stdlib only): every Deployment carries app.kubernetes.io/version on metadata.labels and on
+# spec.template.metadata.labels, and nothing under spec.selector. Keys are tracked by indent (kustomize output).
+for name in netbox-otel netbox-plain consul-otel consul-plain; do
+  r="$tmp/$name.yaml"
+  awk -v pver="$pver" -v r="$name" '
+    function flush() {
+      if (kind == "Deployment" && dname != "" && (!m || !t || s)) {
+        print "check: " r " Deployment " dname ": version label missing or wrong on metadata (" m ") or pod template (" t ")" (s ? ", or on spec.selector" : "") > "/dev/stderr"
+        fail = 1
+      }
+      kind = ""; dname = ""; m = 0; t = 0; s = 0; delete p
+    }
+    /^---$/ { flush() }
+    /^kind: / { kind = $2 }
+    /^  name: / && dname == "" { dname = $2 }
+    /^ *[^ -][^:]*:( |$)/ {
+      match($0, /^ */); d = RLENGTH / 2
+      k = $0; sub(/^ */, "", k); sub(/:.*/, "", k)
+      p[d] = k
+      for (i = d + 1; i <= 20; i++) delete p[i]
+    }
+    /app\.kubernetes\.io\/version:/ {
+      match($0, /^ */); d = RLENGTH / 2
+      path = ""; for (i = 0; i < d; i++) path = path "/" p[i]
+      if ($NF == pver && path == "/metadata/labels") m = 1
+      if ($NF == pver && path == "/spec/template/metadata/labels") t = 1
+      if (path ~ /^\/spec\/selector/) s = 1
+    }
+    END { flush(); exit fail }
+  ' "$r" || { echo "check: $name: Deployment version label wrong or present in a selector (run scripts/bump-version)" >&2; exit 1; }
 done
 echo "check: ok"

@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// copy of repo root VERSION (go:embed cannot read parent dirs), written by scripts/bump-version
 //go:embed VERSION
 var versionFile string
 
