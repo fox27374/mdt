@@ -128,4 +128,36 @@ for name in netbox-otel netbox-plain consul-otel consul-plain; do
     *) expect "$r" ConfigMap consul-targets 0 "$name no targets" ;;
   esac
 done
+
+# Workloads (awk, stdlib only): every container of every Deployment has a memory limit, both probes and a pinned
+# image tag (kustomize sorts keys, so container keys sit at a fixed indent); gnmic has its PodDisruptionBudget.
+for name in netbox-otel netbox-plain consul-otel consul-plain; do
+  r="$tmp/$name.yaml"
+  expect "$r" PodDisruptionBudget gnmic 1 "$name pdb"
+  awk -v r="$name" '
+    function report(   c, bad) {
+      for (c = 1; c <= n; c++) {
+        bad = ""
+        if (img[c] ~ /:latest$/ || img[c] !~ /:[^\/:]+$/) bad = bad " image " img[c]
+        if (!lp[c]) bad = bad " livenessProbe"
+        if (!rp[c]) bad = bad " readinessProbe"
+        if (!lm[c]) bad = bad " resources.limits.memory"
+        if (bad != "") { print "check: " r " " dname ":" bad > "/dev/stderr"; fail = 1 }
+      }
+    }
+    function flush() { if (kind == "Deployment") report(); kind = ""; dname = ""; n = 0; inC = 0; inl = 0; delete img; delete lp; delete rp; delete lm }
+    /^---$/ { flush() }
+    /^kind: / { kind = $2 }
+    /^  name: / && dname == "" { dname = $2 }
+    /^      containers:$/ { inC = 1; next }
+    inC && /^      - / { n++; inl = 0 }
+    inC && /^      [^ -]/ { inC = 0 }
+    inC && /^        image: / { img[n] = $2 }
+    inC && /^        livenessProbe:$/ { lp[n] = 1 }
+    inC && /^        readinessProbe:$/ { rp[n] = 1 }
+    inC && /^          [^ ]/ { inl = ($0 == "          limits:") }
+    inC && inl && /^            memory: / { lm[n] = 1 }
+    END { flush(); exit fail }
+  ' "$r" || { echo "check: $name: a Deployment container lacks a memory limit, a probe or a pinned image tag" >&2; exit 1; }
+done
 echo "check: ok"

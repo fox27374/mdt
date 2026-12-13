@@ -1,6 +1,6 @@
 services:
   consul:
-    image: docker.io/hashicorp/consul:2.0
+    image: docker.io/hashicorp/consul:2.0.4
     container_name: consul
     networks:
       - gnmic-net
@@ -38,7 +38,7 @@ services:
       - GNMIC_CLUSTERING_SERVICE_NAME=gnmic-2
 
   gnmic-output:
-    image: ghcr.io/openconfig/gnmic:latest
+    image: ghcr.io/openconfig/gnmic:0.50.0
     container_name: gnmic-output
     volumes:
       - ./config:/app/config:z
@@ -96,7 +96,7 @@ services:
       - --web.listen-address=:9100
 
   nats:
-    image: docker.io/nats:alpine3.22
+    image: docker.io/nats:2.15.3-alpine3.22
     container_name: nats
     networks:
       - gnmic-net

@@ -6,6 +6,7 @@ resources:
   - nats.yaml
   - gnmic.yaml
   - gnmic-output.yaml
+  - gnmic-pdb.yaml
 replicas:
   # Number of gnmic collector pods (the gnmic Deployment).
   - name: gnmic

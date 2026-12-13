@@ -12,19 +12,46 @@ spec:
       labels:
         app: consul
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: consul
-          image: docker.io/hashicorp/consul:2.0
+          image: docker.io/hashicorp/consul:2.0.4
           # The binary, not the image entrypoint: the entrypoint switches to the consul user (su-exec), which a
           # restricted pod (OpenShift random UID) may not do. Data in an emptyDir, writable for any UID.
           command: ["consul"]
           args: ["agent", "-server", "-ui", "-node=server-1", "-bootstrap-expect=1", "-client=0.0.0.0", "-data-dir=/consul/data"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
           volumeMounts:
             - name: data
               mountPath: /consul/data
           ports:
             - name: http
               containerPort: 8500
+          # No leader until bootstrap finishes, so the probes allow a slow start.
+          livenessProbe:
+            httpGet:
+              path: /v1/status/leader
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /v1/status/leader
+              port: http
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
       volumes:
         - name: data
           emptyDir: {}
