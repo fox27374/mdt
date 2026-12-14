@@ -107,7 +107,8 @@ git checkout "$(git describe --tags --abbrev=0)"    # latest release
   }
   ```
 
-  Then run `python3 gnmic/k8s/generate` from the repo root. It copies the file for Kubernetes. See [Target sources](#target-sources).
+  Kubernetes reads its own copy: put the same file at `gnmic/k8s/components/targets-consul/files/targets.hcl`, e.g.
+  `cp gnmic/config/consul/targets.hcl gnmic/k8s/components/targets-consul/files/`. See [Target sources](#target-sources).
 
 ### 3. Credentials
 
@@ -182,7 +183,7 @@ it must allow hostPort 57000 and 514.
 
 2. Edit the `components:` list in `gnmic/k8s/kustomization.yaml`:
    - Remove `- ./components/otel` for an existing OTel collector.
-   - For Consul targets, uncomment `# - ./components/targets-consul`, then run `python3 gnmic/k8s/generate`.
+   - For Consul targets, uncomment `# - ./components/targets-consul`. It uses `gnmic/k8s/components/targets-consul/files/targets.hcl` (step 2).
 3. Deploy and verify:
 
    ```bash
