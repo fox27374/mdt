@@ -74,9 +74,10 @@ the consul loader (`mdt-consul.yaml`), from Consul service definitions:
 Enable:
 
 1. Uncomment `# - ./components/targets-consul` in `kustomization.yaml`.
-2. `python3 gnmic/k8s/generate`, then `kubectl apply -k gnmic/k8s`. The gnmic workload loads `mdt-consul.yaml` instead of `mdt.yaml`.
+2. Put your targets in `components/targets-consul/files/targets.hcl`, then `kubectl apply -k gnmic/k8s`. The gnmic workload loads
+   `mdt-consul.yaml` instead of `mdt.yaml`.
 
-Change targets: edit `targets.hcl`, run `generate`, `kubectl apply -k gnmic/k8s`. The `consul-targets` ConfigMap carries a hash, so the
+Change targets: edit `components/targets-consul/files/targets.hcl`, `kubectl apply -k gnmic/k8s`. The `consul-targets` ConfigMap carries a hash, so the
 consul pod is rolled and reads the new file. Unlike the old file loader, targets are not edited in place on the cluster.
 New targets are picked up within about 30 s. Removed targets are not: after the consul pod restart gnmic keeps them (and
 locks them again). After removing a target, or changing its address or port, also run:
