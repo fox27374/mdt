@@ -10,11 +10,13 @@ phys = "| `mdt_physical_ports`"
 slots = (f"{phys} | rex field=interface \"^\\D+(?<path>\\d+(/\\d+)+)\" "
          "| sort 0 - oper_up - speed | dedup keepempty=true node path | sort 0 interface | fields - path")
 
-# Optics DOM per port (mdt_xcvr): status as in Interface Details (keep both in step). "–" when the link is down or there is no DOM.
+# Optics DOM per port (mdt_xcvr): status as in Interface Details (keep both in step). "–" without DOM, and for Rx/Tx/current when the link is down; values shown as in Interface Details (shown).
 XCVR_EVAL = ("| eval dom=if(high_alarm != 0 OR low_alarm != 0 OR high_warn != 0 OR low_warn != 0, 1, 0) "
              "| eval alarm=if((high_alarm != 0 AND value > high_alarm) OR (low_alarm != 0 AND value < low_alarm), 1, 0) "
              "| eval warn=if((high_warn != 0 AND value > high_warn) OR (low_warn != 0 AND value < low_warn), 1, 0) "
-             "| eval status=case(dom == 0 OR oper_up == 0, \"–\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\")")
+             "| eval link=if(sensor == \"Rx Power\" OR sensor == \"Tx Power\" OR sensor == \"Current\", 1, 0) "
+             "| eval shown=if(dom == 0 OR (oper_up == 0 AND link == 1 AND value == 0), 0, 1) "
+             "| eval status=case(dom == 0 OR (oper_up == 0 AND link == 1), \"–\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\")")
 
 # Base searches run once; chains post-process their results.
 bases = {
@@ -119,8 +121,8 @@ chains = {  # name: (base, post-process)
               "| eval n=tonumber(replace(pc, \"^port-channel\", \"\")) | sort 0 n | table \"Port-channel\" Status Speed Members VLANs \"CDP neighbours\" _port"),
     # Worst status per port (alarm, then warn, ok, –), Rx, Tx and temperature from the module values. Copper and no-DOM ports left out.
     "ds_optics": ("ds_xcvr", "| where dom == 1 | eval rk=case(status == \"alarm\", 0, status == \"warn\", 1, status == \"ok\", 2, true(), 3) "
-                  "| eval Rx=if(sensor == \"Rx Power\" AND status != \"–\", value, null()), Tx=if(sensor == \"Tx Power\" AND status != \"–\", value, null()), "
-                  "Temp=if(sensor == \"Temperature\" AND status != \"–\", value, null()) "
+                  "| eval Rx=if(sensor == \"Rx Power\" AND shown == 1, value, null()), Tx=if(sensor == \"Tx Power\" AND shown == 1, value, null()), "
+                  "Temp=if(sensor == \"Temperature\" AND shown == 1, value, null()) "
                   "| stats min(rk) as rk max(Rx) as Rx max(Tx) as Tx max(Temp) as Temp first(part) as Part by node interface "
                   "| eval Rx=round(Rx, 2), Tx=round(Tx, 2), Temp=round(Temp, 2) | fillnull value=\"–\" Rx Tx Temp | fillnull value=\"\" Part "
                   "| eval \"Worst status\"=case(rk == 0, \"alarm\", rk == 1, \"warn\", rk == 2, \"ok\", true(), \"–\") "
