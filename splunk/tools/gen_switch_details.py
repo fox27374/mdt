@@ -74,12 +74,14 @@ chains = {  # name: (base, post-process)
     # Stack member (first number of the name) joins the switch model: the strip label shows it.
     "ds_ports": ("ds_status", f"{slots} | rex field=interface \"^\\D+(?<member>\\d+)/\" "
                  f"| join type=left node member [| `mdt_model({N})` | fields node member model] | fillnull value=\"\" model "
+                 # Media from the inserted optic (mdt_xcvr_media); empty when unknown: the faceplate then goes by the interface name.
+                 f"| join type=left node interface [`mdt_xcvr_media({N})`] | fillnull value=\"\" media "
                  f"| eval state=case(admin_up==0, \"admin down\", oper_up==1, \"up\", true(), \"down\") "
                  # Uplinks learn hundreds of MACs; the first 5 are listed, the count is in macs.
                  "| eval neighbour=mvjoin(neighbour, \", \"), mac_list=mvjoin(mvindex(mac_list, 0, min(4, mvcount(mac_list) - 1)), \", \") "
                  "| fillnull value=0 macs | fillnull value=\"\" neighbour mac_list "
                  "| eval port_channel=if(isnull(port_channel), \"\", \"Po\".replace(port_channel, \"^port-channel\", \"\")) | fillnull value=\"\" port_channel "
-                 "| fields interface state speed neighbour macs mac_list poe_w poe_state pd_class in_errs out_errs model port_channel"),
+                 "| fields interface state speed neighbour macs mac_list poe_w poe_state pd_class in_errs out_errs model port_channel media"),
     "ds_nodata": ("ds_status", f"| stats count | where count=0 "
                   f"| eval Note=\"No telemetry for {N}. Switch Details covers switches that stream interface data.\" | fields Note"),
     "ds_ifaces_table": ("ds_status", f"{slots} "

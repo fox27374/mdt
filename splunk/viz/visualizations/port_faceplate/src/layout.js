@@ -48,7 +48,9 @@ export function portKind(row) {
   if (row.state !== "up") return "down";
   const p = parseInterface(row.interface);
   const profile = profileOf(row.model);
-  const fibre = profile ? p?.port >= profile.sfpFrom : (!!p && (p.module !== 0 || NX_OS.test(row.interface) || FIBRE.test(row.interface)));
+  // Media from the inserted transceiver (row.media, Splunk mdt_xcvr_media) when known; else the firewall profile or the name rule.
+  const fibre = row.media === "fibre" || row.media === "copper" ? row.media === "fibre"
+    : profile ? p?.port >= profile.sfpFrom : (!!p && (p.module !== 0 || NX_OS.test(row.interface) || FIBRE.test(row.interface)));
   // An up port with no speed (empty, SPEED_UNKNOWN) is drawn full: the link is up.
   const bps = Number(row.speed);
   const full = !(bps > 0) || bps >= (fibre ? 1e10 : 1e9);

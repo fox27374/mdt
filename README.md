@@ -250,7 +250,8 @@ Subscriptions are grouped by platform:
   port-channel of each member port (`ethernet/state/aggregate-id`) and the switchport VLANs of port-channels
   (`aggregation/switched-vlan`: interface mode, access VLAN, restricted trunk VLANs; empty trunk list = all VLANs).
   `xe_xcvr` (5 min, `transceiver-oper-data/transceiver`) is the optics DOM of `show interface X transceiver details`: Rx, Tx,
-  bias current, voltage and temperature, each with its alarm and warn thresholds, and the part number (`vendor-part`).
+  bias current, voltage and temperature, each with its alarm and warn thresholds, the part number (`vendor-part`) and the
+  connector (`connector`: LC, copper pigtail, ...), which gives the port media on the faceplate.
   Lane 1 only: the per-lane leaves of a multi-lane (QSFP) optic are not subscribed. Dial-out switches get no optics data.
 
 IOS-XE switches that are not gnmic targets send the same data by gRPC dial-out to `grpc.example.com:57000`
@@ -266,7 +267,8 @@ metric names, in `filter/cisco` and `transform/cisco` in `otel.yaml`.
   (`nx_lag_info`, 5 min, `/System/intf-items/aggr-items/AggrIf-list`: operational mode, access and trunk VLANs,
   member ports `rsmbrIfs`, split per port-channel by `nx-normalize-interfaces`),
   optics DOM (`nx_xcvr`, 5 min, `fcot-items`): per port, lane and sensor (`sensorId` 1 Temperature, 2 Voltage, 3 Current,
-  4 Tx Power, 5 Rx Power) the value and four thresholds, and the part number (`vendorPn`). Copper has no DOM; the OpenConfig
+  4 Tx Power, 5 Rx Power) the value and four thresholds, the part number (`vendorPn`) and the media (`transceiverType`, fiber or
+  copper). Copper has no DOM; the OpenConfig
   transceiver model has no thresholds and is not used.
   (TLS without certificate check, `skip-verify`, like the other platforms).
 - **Cisco Catalyst WLC** (`wl_*`) — wireless client signal/SNR/retries, AP utilization
@@ -694,7 +696,7 @@ and run `python3 splunk/tools/gen_switch_details.py`, which rewrites `switch_det
 use the macros in `default/macros.conf`.
 
 The port view is the custom Dashboard Studio visualization `port_faceplate` (Splunk 10.4+), source in
-[splunk/viz/](splunk/viz/). A yellow bolt on a port means it is drawing PoE, a red bolt means PoE was denied (`mdt_poe_port` in `default/macros.conf`). The faceplate is labelled with the switch model (`C9300-24P`; stack members as `Switch 2 · C9300-24P`, `Switch 1` when unknown) from `mdt_model` in `default/macros.conf`: the gnmic chassis part number, else the platform a CDP neighbour reports. Its built bundle is committed in
+[splunk/viz/](splunk/viz/). A yellow bolt on a port means it is drawing PoE, a red bolt means PoE was denied (`mdt_poe_port` in `default/macros.conf`). Fibre (blue) or copper (green) comes from the inserted transceiver (`mdt_xcvr_media`: IOS-XE connector LC, SC, MPO, MU, ST, FC, MTP or optical is fibre, anything else such as "Copper pigtail" is copper; NX-OS `transceiverType`); ports without transceiver info fall back to the interface name (module 1+, 25G and faster, NX-OS names). The faceplate is labelled with the switch model (`C9300-24P`; stack members as `Switch 2 · C9300-24P`, `Switch 1` when unknown) from `mdt_model` in `default/macros.conf`: the gnmic chassis part number, else the platform a CDP neighbour reports. Its built bundle is committed in
 `appserver/static/visualizations/port_faceplate/` together with `default/visualizations.conf`, so the
 app needs no build on the host. After changing the source, rebuild and copy the bundle into the app:
 
