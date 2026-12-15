@@ -367,6 +367,56 @@
     }
    }
   },
+  "viz_optics": {
+   "type": "splunk.table",
+   "title": "Optics (DOM): worst status first. Click a port for its details. Ports without DOM are left out",
+   "dataSources": {
+    "primary": "ds_optics"
+   },
+   "options": {
+    "count": 100,
+    "columnFormat": {
+     "Worst status": {
+      "rowBackgroundColors": "> primary | seriesByName(\"Worst status\") | matchValue(worstColors)"
+     }
+    }
+   },
+   "showProgressBar": true,
+   "context": {
+    "worstColors": [
+     {
+      "match": "alarm",
+      "value": "#dc4e41"
+     },
+     {
+      "match": "warn",
+      "value": "#f8be34"
+     },
+     {
+      "match": "ok",
+      "value": "#53a051"
+     },
+     {
+      "match": "\u2013",
+      "value": "#708794"
+     }
+    ]
+   },
+   "containerOptions": {
+    "visibility": {
+     "hideWhenNoData": true
+    }
+   },
+   "eventHandlers": [
+    {
+     "type": "drilldown.customUrl",
+     "options": {
+      "url": "/app/mdt_infra_monitoring/interface_details?form.tk_node=$tk_node$&form.tk_interface=$row.Port.value$&form.global_time.earliest=$global_time.earliest$&form.global_time.latest=$global_time.latest$&form.site=$site$",
+      "newTab": false
+     }
+    }
+   ]
+  },
   "viz_logs": {
    "type": "splunk.table",
    "title": "Syslog",
@@ -443,6 +493,13 @@
     "query": "| `mdt_mac($tk_node$,*)` | where NOT (`mdt_is_physical`) | sort interface vlan mac | rename interface as Interface, vlan as VLAN, mac as MAC | fields - node"
    }
   },
+  "ds_xcvr": {
+   "type": "ds.search",
+   "name": "xcvr",
+   "options": {
+    "query": "| `mdt_xcvr($tk_node$, $site$)` | join type=left node interface [| `mdt_if_status($tk_node$, $site$)` | fields node interface oper_up] | eval dom=if(high_alarm != 0 OR low_alarm != 0 OR high_warn != 0 OR low_warn != 0, 1, 0) | eval alarm=if((high_alarm != 0 AND value > high_alarm) OR (low_alarm != 0 AND value < low_alarm), 1, 0) | eval warn=if((high_warn != 0 AND value > high_warn) OR (low_warn != 0 AND value < low_warn), 1, 0) | eval status=case(dom == 0 OR oper_up == 0, \"\u2013\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\") | join type=left node interface [| `mdt_xcvr_part($tk_node$)` | fields node interface part]"
+   }
+  },
   "ds_logs": {
    "type": "ds.search",
    "name": "logs",
@@ -480,6 +537,14 @@
    "options": {
     "extend": "ds_status",
     "query": "| eval st=case(admin_up==0, \"admin down\", oper_up==1, \"up\", true(), \"down\") | eval is_po=if(match(interface, \"(?i)^(po[0-9]|port-channel[0-9])\"), 1, 0), pc=if(is_po=1, inorm, port_channel) | where isnotnull(pc) | join type=left node interface [`mdt_cdp($tk_node$, $site$)` | eval cn=neighbour.if(coalesce(remote_interface, \"\")=\"\", \"\", \" (\".remote_interface.\")\") | stats values(cn) as cn by node interface] | join type=left node pc [`mdt_lag_vlans($tk_node$)` | rename po as pc | fields node pc vlans] | join type=left node pc [`mdt_lag_speed($tk_node$)` | rename po as pc, speed as lag_speed | fields node pc lag_speed] | eval speed=coalesce(speed, lag_speed) | eval mtxt=if(is_po=0, interface.\" (\".st.\")\", null()) | stats values(eval(if(is_po=1, interface, null()))) as po_raw values(eval(if(is_po=1, st, null()))) as pst max(eval(if(is_po=1, speed, null()))) as speed values(eval(if(is_po=1, vlans, null()))) as vlans values(mtxt) as members values(cn) as cdp by node pc | where isnotnull(po_raw) | eval \"Port-channel\"=\"Po\".replace(pc, \"^port-channel\", \"\"), Status=mvindex(pst, 0), Speed=case(speed >= 1000000000, round(speed / 1000000000, 1).\" Gb/s\", speed > 0, round(speed / 1000000, 0).\" Mb/s\"), Members=mvjoin(members, \", \"), VLANs=mvindex(vlans, 0), \"CDP neighbours\"=mvjoin(cdp, \", \"), _port=mvindex(po_raw, 0) | fillnull value=\"\" VLANs \"CDP neighbours\" Members | eval n=tonumber(replace(pc, \"^port-channel\", \"\")) | sort 0 n | table \"Port-channel\" Status Speed Members VLANs \"CDP neighbours\" _port"
+   }
+  },
+  "ds_optics": {
+   "type": "ds.chain",
+   "name": "optics",
+   "options": {
+    "extend": "ds_xcvr",
+    "query": "| where dom == 1 | eval rk=case(status == \"alarm\", 0, status == \"warn\", 1, status == \"ok\", 2, true(), 3) | eval Rx=if(sensor == \"Rx Power\" AND status != \"\u2013\", value, null()), Tx=if(sensor == \"Tx Power\" AND status != \"\u2013\", value, null()), Temp=if(sensor == \"Temperature\" AND status != \"\u2013\", value, null()) | stats min(rk) as rk max(Rx) as Rx max(Tx) as Tx max(Temp) as Temp first(part) as Part by node interface | eval Rx=round(Rx, 2), Tx=round(Tx, 2), Temp=round(Temp, 2) | fillnull value=\"\u2013\" Rx Tx Temp | fillnull value=\"\" Part | eval \"Worst status\"=case(rk == 0, \"alarm\", rk == 1, \"warn\", rk == 2, \"ok\", true(), \"\u2013\") | rename interface as Port, Rx as \"Rx (dBm)\", Tx as \"Tx (dBm)\", Temp as \"Temp (C)\" | sort 0 rk Port | table Port Part \"Rx (dBm)\" \"Tx (dBm)\" \"Temp (C)\" \"Worst status\""
    }
   },
   "ds_throughput": {
@@ -527,7 +592,7 @@
     "type": "grid",
     "options": {
      "width": 1440,
-     "height": 2260
+     "height": 2660
     },
     "structure": [
      {
@@ -661,11 +726,21 @@
       }
      },
      {
-      "item": "viz_logs",
+      "item": "viz_optics",
       "type": "block",
       "position": {
        "x": 0,
        "y": 1840,
+       "w": 1440,
+       "h": 400
+      }
+     },
+     {
+      "item": "viz_logs",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 2240,
        "w": 1440,
        "h": 420
       }

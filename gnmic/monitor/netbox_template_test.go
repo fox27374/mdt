@@ -60,15 +60,15 @@ func TestNetBoxTemplateTargets(t *testing.T) {
 		name, address, site string
 		subs                int
 	}{
-		{"site1-sw98", "192.0.2.10:57400", "site1", 10},
-		{"site1-border01", "192.0.2.31:57400", "site1", 10},
-		{"site1-edge01", "192.0.2.40:57400", "site1", 10},
-		{"site1-nxsw01", "192.0.2.95:57400", "site1", 10},
+		{"site1-sw98", "192.0.2.10:57400", "site1", 11},
+		{"site1-border01", "192.0.2.31:57400", "site1", 11},
+		{"site1-edge01", "192.0.2.40:57400", "site1", 11},
+		{"site1-nxsw01", "192.0.2.95:57400", "site1", 11},
 		{"site1-ewlc01", "192.0.2.147:57400", "site1", 7},
 		{"site1-fw01", "192.0.2.156:9339", "site1", 9},
 		{"site2-ewlc01", "192.0.2.161:57400", "site2", 7},
 		{"c9800-cl-161", "192.0.2.162:57400", "site2", 7},
-		{"core01", "192.0.2.99:57400", "", 10},
+		{"core01", "192.0.2.99:57400", "", 11},
 	}
 	for _, c := range cases {
 		tgt, ok := targets[c.name]

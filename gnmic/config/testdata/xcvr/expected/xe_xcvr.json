@@ -1,0 +1,113 @@
+[
+  {
+    "name": "xe_xcvr",
+    "timestamp": 1797333196329432064,
+    "tags": {
+      "interface_name": "TenGigabitEthernet1/0/1",
+      "source": "switch-test:57400",
+      "subscription-name": "xe_xcvr"
+    },
+    "values": {
+      "cur-thold_high-alarm": "15.0",
+      "cur-thold_high-warn": "10.0",
+      "cur-thold_low-alarm": "0.0",
+      "cur-thold_low-warn": "1.0",
+      "input-power_instant": "-8.12",
+      "int-temp-thold_high-alarm": "89.0",
+      "int-temp-thold_high-warn": "85.0",
+      "int-temp-thold_low-alarm": "-9.0",
+      "int-temp-thold_low-warn": "-5.0",
+      "internal-temp": "16.0",
+      "ip-thold_high-alarm": "3.95",
+      "ip-thold_high-warn": "0.0",
+      "ip-thold_low-alarm": "-21.04",
+      "ip-thold_low-warn": "-17.03",
+      "laser-bias-current_instant": "3.2",
+      "op-thold_high-alarm": "1.0",
+      "op-thold_high-warn": "-3.0",
+      "op-thold_low-alarm": "-13.52",
+      "op-thold_low-warn": "-9.51",
+      "output-power_instant": "-6.13",
+      "vendor-part": "RTXM191-552-D01",
+      "volt-thold_high-alarm": "3.6",
+      "volt-thold_high-warn": "3.5",
+      "volt-thold_low-alarm": "3.0",
+      "volt-thold_low-warn": "3.1",
+      "voltage_instant": "3.25"
+    }
+  },
+  {
+    "name": "xe_xcvr",
+    "timestamp": 1797333196329432064,
+    "tags": {
+      "interface_name": "TenGigabitEthernet1/0/2",
+      "source": "switch-test:57400",
+      "subscription-name": "xe_xcvr"
+    },
+    "values": {
+      "cur-thold_high-alarm": "0.0",
+      "cur-thold_high-warn": "0.0",
+      "cur-thold_low-alarm": "0.0",
+      "cur-thold_low-warn": "0.0",
+      "input-power_instant": "0.0",
+      "int-temp-thold_high-alarm": "0.0",
+      "int-temp-thold_high-warn": "0.0",
+      "int-temp-thold_low-alarm": "0.0",
+      "int-temp-thold_low-warn": "0.0",
+      "internal-temp": "0.0",
+      "ip-thold_high-alarm": "0.0",
+      "ip-thold_high-warn": "0.0",
+      "ip-thold_low-alarm": "0.0",
+      "ip-thold_low-warn": "0.0",
+      "laser-bias-current_instant": "0.0",
+      "op-thold_high-alarm": "0.0",
+      "op-thold_high-warn": "0.0",
+      "op-thold_low-alarm": "0.0",
+      "op-thold_low-warn": "0.0",
+      "output-power_instant": "0.0",
+      "vendor-part": "GLC-SX-MM-RGD",
+      "volt-thold_high-alarm": "0.0",
+      "volt-thold_high-warn": "0.0",
+      "volt-thold_low-alarm": "0.0",
+      "volt-thold_low-warn": "0.0",
+      "voltage_instant": "0.0"
+    }
+  },
+  {
+    "name": "xe_xcvr",
+    "timestamp": 1797333196329432064,
+    "tags": {
+      "interface_name": "TenGigabitEthernet1/0/9",
+      "source": "switch-test:57400",
+      "subscription-name": "xe_xcvr"
+    },
+    "values": {
+      "cur-thold_high-alarm": "0.0",
+      "cur-thold_high-warn": "0.0",
+      "cur-thold_low-alarm": "0.0",
+      "cur-thold_low-warn": "0.0",
+      "input-power_instant": "0.0",
+      "int-temp-thold_high-alarm": "0.0",
+      "int-temp-thold_high-warn": "0.0",
+      "int-temp-thold_low-alarm": "0.0",
+      "int-temp-thold_low-warn": "0.0",
+      "internal-temp": "0.0",
+      "ip-thold_high-alarm": "0.0",
+      "ip-thold_high-warn": "0.0",
+      "ip-thold_low-alarm": "0.0",
+      "ip-thold_low-warn": "0.0",
+      "laser-bias-current_instant": "0.0",
+      "op-thold_high-alarm": "0.0",
+      "op-thold_high-warn": "0.0",
+      "op-thold_low-alarm": "0.0",
+      "op-thold_low-warn": "0.0",
+      "output-power_instant": "0.0",
+      "vendor-part": "10132997-2010LF",
+      "volt-thold_high-alarm": "0.0",
+      "volt-thold_high-warn": "0.0",
+      "volt-thold_low-alarm": "0.0",
+      "volt-thold_low-warn": "0.0",
+      "voltage_instant": "0.0"
+    }
+  }
+]

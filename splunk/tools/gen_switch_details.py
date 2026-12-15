@@ -10,6 +10,12 @@ phys = "| `mdt_physical_ports`"
 slots = (f"{phys} | rex field=interface \"^\\D+(?<path>\\d+(/\\d+)+)\" "
          "| sort 0 - oper_up - speed | dedup keepempty=true node path | sort 0 interface | fields - path")
 
+# Optics DOM per port (mdt_xcvr): status as in Interface Details (keep both in step). "–" when the link is down or there is no DOM.
+XCVR_EVAL = ("| eval dom=if(high_alarm != 0 OR low_alarm != 0 OR high_warn != 0 OR low_warn != 0, 1, 0) "
+             "| eval alarm=if((high_alarm != 0 AND value > high_alarm) OR (low_alarm != 0 AND value < low_alarm), 1, 0) "
+             "| eval warn=if((high_warn != 0 AND value > high_warn) OR (low_warn != 0 AND value < low_warn), 1, 0) "
+             "| eval status=case(dom == 0 OR oper_up == 0, \"–\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\")")
+
 # Base searches run once; chains post-process their results.
 bases = {
     "ds_sites": "| mcatalog values(site) as site WHERE `mdt_metrics_index` | mvexpand site | rename site as label | eval value=label | append [| makeresults | eval label=\"All sites\", value=\"*\"] | fields label value",
@@ -54,6 +60,9 @@ bases = {
                     "| eval pct=round(up / total * 100, 0) | fields _time pct"),
     # MACs on port-channels and VLANs; the Interfaces table shows those on front-panel ports.
     "ds_mac": f"`mdt_mac({N},*)` | where NOT (`mdt_is_physical`) | sort interface vlan mac | rename interface as Interface, vlan as VLAN, mac as MAC | fields - node",
+    # Optics DOM of every port with its status and part number. Chains keep the ports with DOM.
+    "ds_xcvr": (f"`mdt_xcvr({N}, $site$)` | join type=left node interface [`mdt_if_status({N}, $site$)` | fields node interface oper_up] "
+                + XCVR_EVAL + f" | join type=left node interface [`mdt_xcvr_part({N})` | fields node interface part]"),
     "ds_logs": f"`mdt_syslog_index` host=\"{N}\" | eval severity=mvindex(severity, 0), message=mvindex(message, 0) "
                f"| table _time severity message | sort - _time | head 200",
 }
@@ -108,6 +117,15 @@ chains = {  # name: (base, post-process)
               "Members=mvjoin(members, \", \"), VLANs=mvindex(vlans, 0), \"CDP neighbours\"=mvjoin(cdp, \", \"), _port=mvindex(po_raw, 0) "
               "| fillnull value=\"\" VLANs \"CDP neighbours\" Members "
               "| eval n=tonumber(replace(pc, \"^port-channel\", \"\")) | sort 0 n | table \"Port-channel\" Status Speed Members VLANs \"CDP neighbours\" _port"),
+    # Worst status per port (alarm, then warn, ok, –), Rx, Tx and temperature from the module values. Copper and no-DOM ports left out.
+    "ds_optics": ("ds_xcvr", "| where dom == 1 | eval rk=case(status == \"alarm\", 0, status == \"warn\", 1, status == \"ok\", 2, true(), 3) "
+                  "| eval Rx=if(sensor == \"Rx Power\" AND status != \"–\", value, null()), Tx=if(sensor == \"Tx Power\" AND status != \"–\", value, null()), "
+                  "Temp=if(sensor == \"Temperature\" AND status != \"–\", value, null()) "
+                  "| stats min(rk) as rk max(Rx) as Rx max(Tx) as Tx max(Temp) as Temp first(part) as Part by node interface "
+                  "| eval Rx=round(Rx, 2), Tx=round(Tx, 2), Temp=round(Temp, 2) | fillnull value=\"–\" Rx Tx Temp | fillnull value=\"\" Part "
+                  "| eval \"Worst status\"=case(rk == 0, \"alarm\", rk == 1, \"warn\", rk == 2, \"ok\", true(), \"–\") "
+                  "| rename interface as Port, Rx as \"Rx (dBm)\", Tx as \"Tx (dBm)\", Temp as \"Temp (C)\" "
+                  "| sort 0 rk Port | table Port Part \"Rx (dBm)\" \"Tx (dBm)\" \"Temp (C)\" \"Worst status\""),
     "ds_throughput": ("ds_rates", "| bin _time span=5m | where _time + 300 <= now() | stats avg(in_bps) as in avg(out_bps) as out by _time interface "
                       "| stats sum(in) as in sum(out) as out by _time "
                       "| eval \"In (Mb/s)\"=round(in / 1000000, 2), \"Out (Mb/s)\"=round(out / 1000000, 2) | fields - in out"),
@@ -118,7 +136,7 @@ chains = {  # name: (base, post-process)
 }
 
 import re
-GEN = "mdt_nodes|mdt_if_status|mdt_if_counters|mdt_cpu|mdt_mem|mdt_poe_port|mdt_poe|mdt_cdp|mdt_model|mdt_mac|mdt_lag_members|mdt_lag_vlans|mdt_lag_speed"
+GEN = "mdt_nodes|mdt_if_status|mdt_if_counters|mdt_cpu|mdt_mem|mdt_poe_port|mdt_poe|mdt_cdp|mdt_model|mdt_mac|mdt_lag_members|mdt_lag_vlans|mdt_lag_speed|mdt_xcvr"
 # Generating macros start with mstats, so they need a leading pipe, at query start and inside subsearches.
 bases = {k: re.sub(r"(^|\[)`(" + GEN + ")", r"\1| `\2", q) for k, q in bases.items()}
 dataSources = {k: {"type": "ds.search", "name": k[3:], "options": {"query": q}} for k, q in bases.items()}
@@ -169,6 +187,11 @@ viz = {
                "containerOptions": {"visibility": {"hideWhenNoData": True}}, "eventHandlers": open_port("$row._port.value$")},
     "viz_mac": {**chart("splunk.table", "MAC addresses on port-channels and VLANs", "ds_mac", count=50),
                 "containerOptions": {"visibility": {"hideWhenNoData": True}}},
+    # Optics: one row per optic, alarm first. Click a port for its Interface Details (optics, history). Hidden without DOM.
+    "viz_optics": {**chart("splunk.table", "Optics (DOM): worst status first. Click a port for its details. Ports without DOM are left out", "ds_optics", count=100,
+                           columnFormat={"Worst status": {"rowBackgroundColors": "> primary | seriesByName(\"Worst status\") | matchValue(worstColors)"}}),
+                   "context": {"worstColors": [{"match": "alarm", "value": "#dc4e41"}, {"match": "warn", "value": "#f8be34"}, {"match": "ok", "value": "#53a051"}, {"match": "–", "value": "#708794"}]},
+                   "containerOptions": {"visibility": {"hideWhenNoData": True}}, "eventHandlers": open_port("$row.Port.value$")},
     "viz_logs": chart("splunk.table", "Syslog", "ds_logs", count=50),
 }
 
@@ -196,12 +219,14 @@ rows = [  # (item, x, y, w, h)
     ("viz_ifaces", 0, 1060, 940, 480), ("viz_mac", 940, 1060, 500, 480),
     # Full width, hidden on switches without port-channels; the grid keeps its space.
     ("viz_pc", 0, 1540, 1440, 300),
-    ("viz_logs", 0, 1840, 1440, 420),
+    # Hidden without optics (copper only, or no DOM); the grid keeps the space.
+    ("viz_optics", 0, 1840, 1440, 400),
+    ("viz_logs", 0, 2240, 1440, 420),
 ]
 layout = {
     "type": "grid",
     "globalInputs": ["input_time", "input_site", "input_node"],
-    "layoutDefinitions": {"layout_1": {"type": "grid", "options": {"width": 1440, "height": 2260},
+    "layoutDefinitions": {"layout_1": {"type": "grid", "options": {"width": 1440, "height": 2660},
         "structure": [{"item": i, "type": "block", "position": {"x": x, "y": y, "w": w, "h": h}} for i, x, y, w, h in rows]}},
     "tabs": {"items": [{"label": "Switch", "layoutId": "layout_1"}]},
 }

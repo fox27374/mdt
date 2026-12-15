@@ -1,0 +1,726 @@
+[
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "4.000023"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "3.000082"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "0.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "-20.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "-18.01343"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "3.998467"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "2.999429"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "0.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "-9.0309"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "-8.013429"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "12.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "11.5"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "0.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "1.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "2.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "3.6"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "3.5"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "3.3087"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "3.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "3.1"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "75.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "70.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "36.707001"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "-5.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "0.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "vendorPn": "FTLF8536P5BCL"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "4.000023"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "3.000082"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "0.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "-20.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "5",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "-18.01343"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "3.998467"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "2.999429"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "0.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "-9.0309"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "4",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "-8.013429"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "12.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "11.5"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "0.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "1.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "3",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "2.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "3.6"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "3.5"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "3.3346"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "3.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "2",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "3.1"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highAlarm": "75.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "highWarning": "70.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "instant": "35.832001"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowAlarm": "-5.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "lane": "1",
+      "sensor": "1",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "lowWarning": "0.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "vendorPn": ""
+    }
+  }
+]

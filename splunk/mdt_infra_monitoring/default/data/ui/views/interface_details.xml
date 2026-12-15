@@ -1,10 +1,10 @@
 <dashboard version="2" theme="dark">
     <label>Interface Details</label>
-    <description>One port: status, speed, traffic, error kinds, CDP far end, MACs and syslog</description>
+    <description>One port: status, speed, traffic, error kinds, CDP far end, optics, MACs and syslog</description>
     <definition><![CDATA[
 {
  "title": "Interface Details",
- "description": "One port: status, speed, traffic and error kinds, the far end of its CDP link, learned MACs and syslog.",
+ "description": "One port: status, speed, traffic and error kinds, the far end of its CDP link, optics (DOM), learned MACs and syslog.",
  "inputs": {
   "input_site": {
    "type": "input.dropdown",
@@ -236,6 +236,143 @@
      "hideWhenNoData": true
     }
    }
+  },
+  "viz_xcvr": {
+   "type": "splunk.table",
+   "title": "Transceiver (DOM): value and thresholds per sensor. \u2013 = link down",
+   "dataSources": {
+    "primary": "ds_xcvr_table"
+   },
+   "options": {
+    "count": 10,
+    "columnFormat": {
+     "Status": {
+      "rowBackgroundColors": "> primary | seriesByName(\"Status\") | matchValue(statusColors)"
+     }
+    }
+   },
+   "showProgressBar": true,
+   "context": {
+    "statusColors": [
+     {
+      "match": "ok",
+      "value": "#53a051"
+     },
+     {
+      "match": "warn",
+      "value": "#f8be34"
+     },
+     {
+      "match": "alarm",
+      "value": "#dc4e41"
+     }
+    ]
+   },
+   "containerOptions": {
+    "visibility": {
+     "hideWhenNoData": true
+    }
+   }
+  },
+  "viz_hist_rx": {
+   "type": "splunk.line",
+   "title": "Rx power (dBm). Dashed: warn thresholds",
+   "dataSources": {
+    "primary": "ds_hist_rx"
+   },
+   "options": {
+    "legendDisplay": "bottom",
+    "lineDashStylesByField": {
+     "High warn": "dash",
+     "Low warn": "dash"
+    }
+   },
+   "showProgressBar": true,
+   "containerOptions": {
+    "visibility": {
+     "hideWhenNoData": true
+    }
+   }
+  },
+  "viz_hist_tx": {
+   "type": "splunk.line",
+   "title": "Tx power (dBm). Dashed: warn thresholds",
+   "dataSources": {
+    "primary": "ds_hist_tx"
+   },
+   "options": {
+    "legendDisplay": "bottom",
+    "lineDashStylesByField": {
+     "High warn": "dash",
+     "Low warn": "dash"
+    }
+   },
+   "showProgressBar": true,
+   "containerOptions": {
+    "visibility": {
+     "hideWhenNoData": true
+    }
+   }
+  },
+  "viz_hist_temp": {
+   "type": "splunk.line",
+   "title": "Temperature (C). Dashed: warn thresholds",
+   "dataSources": {
+    "primary": "ds_hist_temp"
+   },
+   "options": {
+    "legendDisplay": "bottom",
+    "lineDashStylesByField": {
+     "High warn": "dash",
+     "Low warn": "dash"
+    }
+   },
+   "showProgressBar": true,
+   "containerOptions": {
+    "visibility": {
+     "hideWhenNoData": true
+    }
+   }
+  },
+  "viz_hist_cur": {
+   "type": "splunk.line",
+   "title": "Bias current (mA). Dashed: warn thresholds",
+   "dataSources": {
+    "primary": "ds_hist_cur"
+   },
+   "options": {
+    "legendDisplay": "bottom",
+    "lineDashStylesByField": {
+     "High warn": "dash",
+     "Low warn": "dash"
+    }
+   },
+   "showProgressBar": true,
+   "containerOptions": {
+    "visibility": {
+     "hideWhenNoData": true
+    }
+   }
+  },
+  "viz_hist_volt": {
+   "type": "splunk.line",
+   "title": "Voltage (V). Dashed: warn thresholds",
+   "dataSources": {
+    "primary": "ds_hist_volt"
+   },
+   "options": {
+    "legendDisplay": "bottom",
+    "lineDashStylesByField": {
+     "High warn": "dash",
+     "Low warn": "dash"
+    }
+   },
+   "showProgressBar": true,
+   "containerOptions": {
+    "visibility": {
+     "hideWhenNoData": true
+    }
+   }
   }
  },
  "dataSources": {
@@ -287,6 +424,20 @@
    "name": "flow",
    "options": {
     "query": "| `mdt_if_counters($status:result.node$,$status:result.interface$, $site$)` | append [| `mdt_if_detail($status:result.node$,$status:result.interface$)`] | append [| `mdt_if_counters($status:result.far_node$,$status:result.far_interface$, $site$)`] | append [| `mdt_if_detail($status:result.far_node$,$status:result.far_interface$)`] | stats max(in_octets) as in_octets max(out_octets) as out_octets max(in_errors) as in_errors max(out_errors) as out_errors max(crc) as crc max(oversize_rx) as oversize_rx max(undersize_rx) as undersize_rx max(fragment_rx) as fragment_rx max(jabber_rx) as jabber_rx max(tx_errors) as tx_errors max(oversize_tx) as oversize_tx by _time node interface | sort 0 node interface _time | streamstats current=f window=1 last(_time) as p_t last(in_octets) as p_in_octets last(out_octets) as p_out_octets last(in_errors) as p_in_errors last(out_errors) as p_out_errors last(crc) as p_crc last(oversize_rx) as p_oversize_rx last(undersize_rx) as p_undersize_rx last(fragment_rx) as p_fragment_rx last(jabber_rx) as p_jabber_rx last(tx_errors) as p_tx_errors last(oversize_tx) as p_oversize_tx by node interface | eval dt=_time - p_t | where dt > 0 | eval in_oct=if(in_octets >= p_in_octets, in_octets - p_in_octets, null()), out_oct=if(out_octets >= p_out_octets, out_octets - p_out_octets, null()), in_err=if(in_errors >= p_in_errors, in_errors - p_in_errors, null()), out_err=if(out_errors >= p_out_errors, out_errors - p_out_errors, null()), crc=if(crc >= p_crc, crc - p_crc, null()), ov_rx=if(oversize_rx >= p_oversize_rx, oversize_rx - p_oversize_rx, null()), un_rx=if(undersize_rx >= p_undersize_rx, undersize_rx - p_undersize_rx, null()), frag_rx=if(fragment_rx >= p_fragment_rx, fragment_rx - p_fragment_rx, null()), jab_rx=if(jabber_rx >= p_jabber_rx, jabber_rx - p_jabber_rx, null()), tx_err=if(tx_errors >= p_tx_errors, tx_errors - p_tx_errors, null()), ov_tx=if(oversize_tx >= p_oversize_tx, oversize_tx - p_oversize_tx, null()) | eval in_bps=in_oct * 8 / dt, out_bps=out_oct * 8 / dt | bin _time span=5m | stats avg(in_bps) as in_bps avg(out_bps) as out_bps sum(in_oct) as in_oct count(in_oct) as in_oct_n sum(out_oct) as out_oct count(out_oct) as out_oct_n sum(in_err) as in_err count(in_err) as in_err_n sum(out_err) as out_err count(out_err) as out_err_n sum(crc) as crc count(crc) as crc_n sum(ov_rx) as ov_rx count(ov_rx) as ov_rx_n sum(un_rx) as un_rx count(un_rx) as un_rx_n sum(frag_rx) as frag_rx count(frag_rx) as frag_rx_n sum(jab_rx) as jab_rx count(jab_rx) as jab_rx_n sum(tx_err) as tx_err count(tx_err) as tx_err_n sum(ov_tx) as ov_tx count(ov_tx) as ov_tx_n by _time node interface | where _time + 300 <= now() | eval side=if(node=\"$status:result.node$\" AND interface=\"$status:result.interface$\", \"this\", \"far\")"
+   }
+  },
+  "ds_xcvr": {
+   "type": "ds.search",
+   "name": "xcvr",
+   "options": {
+    "query": "| `mdt_xcvr($status:result.node$, $site$)` | where interface=\"$status:result.interface$\" | eval oper_up=$status:result.oper_up$ | eval dom=if(high_alarm != 0 OR low_alarm != 0 OR high_warn != 0 OR low_warn != 0, 1, 0) | eval alarm=if((high_alarm != 0 AND value > high_alarm) OR (low_alarm != 0 AND value < low_alarm), 1, 0) | eval warn=if((high_warn != 0 AND value > high_warn) OR (low_warn != 0 AND value < low_warn), 1, 0) | eval status=case(dom == 0 OR oper_up == 0, \"\u2013\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\")"
+   }
+  },
+  "ds_xcvr_hist": {
+   "type": "ds.search",
+   "name": "xcvr_hist",
+   "options": {
+    "query": "| `mdt_xcvr_hist($status:result.node$, $status:result.interface$, $site$)` | where value != 0 OR high_warn != 0 OR low_warn != 0"
    }
   },
   "ds_hdr_status": {
@@ -384,6 +535,54 @@
     "extend": "ds_flow",
     "query": "| stats sum(in_oct) as in_oct count(in_oct) as in_oct_n sum(out_oct) as out_oct count(out_oct) as out_oct_n sum(in_err) as in_err count(in_err) as in_err_n sum(out_err) as out_err count(out_err) as out_err_n sum(crc) as crc count(crc) as crc_n sum(ov_rx) as ov_rx count(ov_rx) as ov_rx_n sum(un_rx) as un_rx count(un_rx) as un_rx_n sum(frag_rx) as frag_rx count(frag_rx) as frag_rx_n sum(jab_rx) as jab_rx count(jab_rx) as jab_rx_n sum(tx_err) as tx_err count(tx_err) as tx_err_n sum(ov_tx) as ov_tx count(ov_tx) as ov_tx_n by side | eval in_oct=if(in_oct_n=0, null(), in_oct), out_oct=if(out_oct_n=0, null(), out_oct), in_err=if(in_err_n=0, null(), in_err), out_err=if(out_err_n=0, null(), out_err), crc=if(crc_n=0, null(), crc), ov_rx=if(ov_rx_n=0, null(), ov_rx), un_rx=if(un_rx_n=0, null(), un_rx), frag_rx=if(frag_rx_n=0, null(), frag_rx), jab_rx=if(jab_rx_n=0, null(), jab_rx), tx_err=if(tx_err_n=0, null(), tx_err), ov_tx=if(ov_tx_n=0, null(), ov_tx) | eval t_in_oct=if(side=\"this\", in_oct, null()), f_in_oct=if(side=\"far\", in_oct, null()), t_out_oct=if(side=\"this\", out_oct, null()), f_out_oct=if(side=\"far\", out_oct, null()), t_in_err=if(side=\"this\", in_err, null()), f_in_err=if(side=\"far\", in_err, null()), t_out_err=if(side=\"this\", out_err, null()), f_out_err=if(side=\"far\", out_err, null()), t_crc=if(side=\"this\", crc, null()), f_crc=if(side=\"far\", crc, null()), t_ov_rx=if(side=\"this\", ov_rx, null()), f_ov_rx=if(side=\"far\", ov_rx, null()), t_un_rx=if(side=\"this\", un_rx, null()), f_un_rx=if(side=\"far\", un_rx, null()), t_frag_rx=if(side=\"this\", frag_rx, null()), f_frag_rx=if(side=\"far\", frag_rx, null()), t_jab_rx=if(side=\"this\", jab_rx, null()), f_jab_rx=if(side=\"far\", jab_rx, null()), t_tx_err=if(side=\"this\", tx_err, null()), f_tx_err=if(side=\"far\", tx_err, null()), t_ov_tx=if(side=\"this\", ov_tx, null()), f_ov_tx=if(side=\"far\", ov_tx, null()) | stats count(eval(side=\"far\")) as far_rows max(t_in_oct) as t_in_oct max(f_in_oct) as f_in_oct max(t_out_oct) as t_out_oct max(f_out_oct) as f_out_oct max(t_in_err) as t_in_err max(f_in_err) as f_in_err max(t_out_err) as t_out_err max(f_out_err) as f_out_err max(t_crc) as t_crc max(f_crc) as f_crc max(t_ov_rx) as t_ov_rx max(f_ov_rx) as f_ov_rx max(t_un_rx) as t_un_rx max(f_un_rx) as f_un_rx max(t_frag_rx) as t_frag_rx max(f_frag_rx) as f_frag_rx max(t_jab_rx) as t_jab_rx max(f_jab_rx) as f_jab_rx max(t_tx_err) as t_tx_err max(f_tx_err) as f_tx_err max(t_ov_tx) as t_ov_tx max(f_ov_tx) as f_ov_tx | eval t_node=\"$status:result.node$\", t_if=\"$status:result.interface$\", f_node=\"$status:result.far_node$\", f_if=\"$status:result.far_interface$\" | eval far_rows=coalesce(far_rows, 0) | eval labels=mvappend(\"Port\", \"Traffic in (GB)\", \"Traffic out (GB)\", \"Errors in\", \"Errors out\", \"CRC received\", \"Oversize received\", \"Oversize sent\", \"Undersize received\", \"Fragments received\", \"Jabber received\", \"Transmit errors\") | eval this_vals=mvappend(coalesce(t_node.\" \".t_if, \"-\"), if(isnull(t_in_oct), \"-\", tostring(round(t_in_oct / 1000000000, 2))), if(isnull(t_out_oct), \"-\", tostring(round(t_out_oct / 1000000000, 2))), if(isnull(t_in_err), \"-\", tostring(round(t_in_err, 0))), if(isnull(t_out_err), \"-\", tostring(round(t_out_err, 0))), if(isnull(t_crc), \"-\", tostring(round(t_crc, 0))), if(isnull(t_ov_rx), \"-\", tostring(round(t_ov_rx, 0))), if(isnull(t_ov_tx), \"-\", tostring(round(t_ov_tx, 0))), if(isnull(t_un_rx), \"-\", tostring(round(t_un_rx, 0))), if(isnull(t_frag_rx), \"-\", tostring(round(t_frag_rx, 0))), if(isnull(t_jab_rx), \"-\", tostring(round(t_jab_rx, 0))), if(isnull(t_tx_err), \"-\", tostring(round(t_tx_err, 0)))) | eval far_vals=mvappend(if(far_rows=0, \"no telemetry\", coalesce(f_node.\" \".f_if, \"-\")), if(far_rows=0, \"no telemetry\", if(isnull(f_in_oct), \"-\", tostring(round(f_in_oct / 1000000000, 2)))), if(far_rows=0, \"no telemetry\", if(isnull(f_out_oct), \"-\", tostring(round(f_out_oct / 1000000000, 2)))), if(far_rows=0, \"no telemetry\", if(isnull(f_in_err), \"-\", tostring(round(f_in_err, 0)))), if(far_rows=0, \"no telemetry\", if(isnull(f_out_err), \"-\", tostring(round(f_out_err, 0)))), if(far_rows=0, \"no telemetry\", if(isnull(f_crc), \"-\", tostring(round(f_crc, 0)))), if(far_rows=0, \"no telemetry\", if(isnull(f_ov_rx), \"-\", tostring(round(f_ov_rx, 0)))), if(far_rows=0, \"no telemetry\", if(isnull(f_ov_tx), \"-\", tostring(round(f_ov_tx, 0)))), if(far_rows=0, \"no telemetry\", if(isnull(f_un_rx), \"-\", tostring(round(f_un_rx, 0)))), if(far_rows=0, \"no telemetry\", if(isnull(f_frag_rx), \"-\", tostring(round(f_frag_rx, 0)))), if(far_rows=0, \"no telemetry\", if(isnull(f_jab_rx), \"-\", tostring(round(f_jab_rx, 0)))), if(far_rows=0, \"no telemetry\", if(isnull(f_tx_err), \"-\", tostring(round(f_tx_err, 0))))) | eval x=mvzip(mvzip(labels, this_vals, \"|\"), far_vals, \"|\") | mvexpand x | rex field=x \"^(?<Counter>[^|]*)\\|(?<This>[^|]*)\\|(?<Neighbour>.*)$\" | table Counter This Neighbour | rename This as \"This port\", Neighbour as \"Neighbour port\""
    }
+  },
+  "ds_xcvr_table": {
+   "type": "ds.chain",
+   "name": "xcvr_table",
+   "options": {
+    "extend": "ds_xcvr",
+    "query": "| where dom == 1 | eval Sensor=sensor.if(lane != \"1\", \" lane \".lane, \"\"), ord=case(sensor==\"Temperature\", 1, sensor==\"Voltage\", 2, sensor==\"Current\", 3, sensor==\"Tx Power\", 4, true(), 5) | eval Value=if(status == \"\u2013\", \"\u2013\", tostring(round(value, 2))), \"High Alarm\"=tostring(round(high_alarm, 2)), \"High Warn\"=tostring(round(high_warn, 2)), \"Low Warn\"=tostring(round(low_warn, 2)), \"Low Alarm\"=tostring(round(low_alarm, 2)), Status=status | sort 0 ord Sensor | table Sensor Value \"High Alarm\" \"High Warn\" \"Low Warn\" \"Low Alarm\" Status"
+   }
+  },
+  "ds_hist_rx": {
+   "type": "ds.chain",
+   "name": "hist_rx",
+   "options": {
+    "extend": "ds_xcvr_hist",
+    "query": "| where sensor=\"Rx Power\" | eval s=mvappend(\"lane \".lane, \"High warn\", \"Low warn\"), v=mvappend(coalesce(tostring(value), \"\"), coalesce(tostring(high_warn), \"\"), coalesce(tostring(low_warn), \"\")) | eval x=mvzip(s, v, \"|\") | mvexpand x | rex field=x \"^(?<series>[^|]+)\\|(?<val>.*)$\" | eval val=tonumber(val) | timechart span=5m avg(val) by series"
+   }
+  },
+  "ds_hist_tx": {
+   "type": "ds.chain",
+   "name": "hist_tx",
+   "options": {
+    "extend": "ds_xcvr_hist",
+    "query": "| where sensor=\"Tx Power\" | eval s=mvappend(\"lane \".lane, \"High warn\", \"Low warn\"), v=mvappend(coalesce(tostring(value), \"\"), coalesce(tostring(high_warn), \"\"), coalesce(tostring(low_warn), \"\")) | eval x=mvzip(s, v, \"|\") | mvexpand x | rex field=x \"^(?<series>[^|]+)\\|(?<val>.*)$\" | eval val=tonumber(val) | timechart span=5m avg(val) by series"
+   }
+  },
+  "ds_hist_temp": {
+   "type": "ds.chain",
+   "name": "hist_temp",
+   "options": {
+    "extend": "ds_xcvr_hist",
+    "query": "| where sensor=\"Temperature\" | eval s=mvappend(\"lane \".lane, \"High warn\", \"Low warn\"), v=mvappend(coalesce(tostring(value), \"\"), coalesce(tostring(high_warn), \"\"), coalesce(tostring(low_warn), \"\")) | eval x=mvzip(s, v, \"|\") | mvexpand x | rex field=x \"^(?<series>[^|]+)\\|(?<val>.*)$\" | eval val=tonumber(val) | timechart span=5m avg(val) by series"
+   }
+  },
+  "ds_hist_cur": {
+   "type": "ds.chain",
+   "name": "hist_cur",
+   "options": {
+    "extend": "ds_xcvr_hist",
+    "query": "| where sensor=\"Current\" | eval s=mvappend(\"lane \".lane, \"High warn\", \"Low warn\"), v=mvappend(coalesce(tostring(value), \"\"), coalesce(tostring(high_warn), \"\"), coalesce(tostring(low_warn), \"\")) | eval x=mvzip(s, v, \"|\") | mvexpand x | rex field=x \"^(?<series>[^|]+)\\|(?<val>.*)$\" | eval val=tonumber(val) | timechart span=5m avg(val) by series"
+   }
+  },
+  "ds_hist_volt": {
+   "type": "ds.chain",
+   "name": "hist_volt",
+   "options": {
+    "extend": "ds_xcvr_hist",
+    "query": "| where sensor=\"Voltage\" | eval s=mvappend(\"lane \".lane, \"High warn\", \"Low warn\"), v=mvappend(coalesce(tostring(value), \"\"), coalesce(tostring(high_warn), \"\"), coalesce(tostring(low_warn), \"\")) | eval x=mvzip(s, v, \"|\") | mvexpand x | rex field=x \"^(?<series>[^|]+)\\|(?<val>.*)$\" | eval val=tonumber(val) | timechart span=5m avg(val) by series"
+   }
   }
  },
  "layout": {
@@ -399,7 +598,7 @@
     "type": "grid",
     "options": {
      "width": 1440,
-     "height": 1340
+     "height": 2200
     },
     "structure": [
      {
@@ -523,11 +722,71 @@
       }
      },
      {
-      "item": "viz_macs_table",
+      "item": "viz_xcvr",
       "type": "block",
       "position": {
        "x": 0,
        "y": 940,
+       "w": 1440,
+       "h": 300
+      }
+     },
+     {
+      "item": "viz_hist_rx",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 1240,
+       "w": 480,
+       "h": 280
+      }
+     },
+     {
+      "item": "viz_hist_tx",
+      "type": "block",
+      "position": {
+       "x": 480,
+       "y": 1240,
+       "w": 480,
+       "h": 280
+      }
+     },
+     {
+      "item": "viz_hist_temp",
+      "type": "block",
+      "position": {
+       "x": 960,
+       "y": 1240,
+       "w": 480,
+       "h": 280
+      }
+     },
+     {
+      "item": "viz_hist_cur",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 1520,
+       "w": 720,
+       "h": 280
+      }
+     },
+     {
+      "item": "viz_hist_volt",
+      "type": "block",
+      "position": {
+       "x": 720,
+       "y": 1520,
+       "w": 720,
+       "h": 280
+      }
+     },
+     {
+      "item": "viz_macs_table",
+      "type": "block",
+      "position": {
+       "x": 0,
+       "y": 1800,
        "w": 480,
        "h": 400
       }
@@ -537,7 +796,7 @@
       "type": "block",
       "position": {
        "x": 480,
-       "y": 940,
+       "y": 1800,
        "w": 960,
        "h": 400
       }

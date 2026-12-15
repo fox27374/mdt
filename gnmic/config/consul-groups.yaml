@@ -12,13 +12,13 @@
   "profiles": {
     "iosxe": {
       "port": 57400,
-      "subscriptions": ["xe_if_stats", "xe_cpu_stats", "xe_mem_stats", "xe_poe_stats", "xe_if_info", "xe_cdp_info", "xe_mac_info", "xe_arp_info", "xe_lag_info", "xe_inventory"],
+      "subscriptions": ["xe_if_stats", "xe_cpu_stats", "xe_mem_stats", "xe_poe_stats", "xe_if_info", "xe_cdp_info", "xe_mac_info", "xe_arp_info", "xe_lag_info", "xe_inventory", "xe_xcvr"],
       "extra": {},
       "credentials": "SWITCH"
     },
     "nxos": {
       "port": 57400,
-      "subscriptions": ["nx_if_stats", "nx_if_errors", "nx_cpu_stats", "nx_mem_stats", "nx_if_info", "nx_cdp_info", "nx_lldp_info", "nx_mac_info", "nx_arp_info", "nx_lag_info"],
+      "subscriptions": ["nx_if_stats", "nx_if_errors", "nx_cpu_stats", "nx_mem_stats", "nx_if_info", "nx_cdp_info", "nx_lldp_info", "nx_mac_info", "nx_arp_info", "nx_lag_info", "nx_xcvr"],
       "extra": {"skip-verify": true},
       "credentials": "SWITCH"
     },

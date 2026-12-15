@@ -123,6 +123,47 @@ subscriptions:
     outputs:
       - nats
 
+  # Optics DOM, like `show interface X transceiver details`: per transceiver (list key name, the port) the module values and
+  # the alarm and warning thresholds per sensor: ip-thold (Rx), op-thold (Tx), cur-thold (bias current), volt-thold, int-temp-thold.
+  # Decimal strings. xe-xcvr-normalize keeps the container in each value name (the leaf names repeat). vendor-part is the part.
+  # Copper and empty ports report zeros: Splunk leaves them out.
+  # shortcut: module values only (lane 1); multi-lane QSFP per-lane leaves (xcvr-physical-channel) are not subscribed, add them when such an optic is in use.
+  # shortcut: an all-digit part number is read as a number (a value, not a label), so that port has no part (Switch Details shows nothing); keep the part as a label, or join it from inventory, when such optics show up. NX-OS vendorPn has the same limit.
+  xe_xcvr:
+    paths:
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/input-power/instant"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/output-power/instant"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/laser-bias-current/instant"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/voltage/instant"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/internal-temp"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/vendor-part"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/ip-thold/high-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/ip-thold/high-warn"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/ip-thold/low-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/ip-thold/low-warn"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/op-thold/high-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/op-thold/high-warn"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/op-thold/low-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/op-thold/low-warn"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/cur-thold/high-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/cur-thold/high-warn"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/cur-thold/low-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/cur-thold/low-warn"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/volt-thold/high-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/volt-thold/high-warn"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/volt-thold/low-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/volt-thold/low-warn"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/int-temp-thold/high-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/int-temp-thold/high-warn"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/int-temp-thold/low-alarm"
+      - "rfc7951:/Cisco-IOS-XE-transceiver-oper:transceiver-oper-data/transceiver/int-temp-thold/low-warn"
+    mode: stream
+    encoding: json_ietf
+    stream-mode: sample
+    sample-interval: 300s
+    outputs:
+      - nats
+
   # Leaves: device-name local-intf-name port-id platform-name ip-address. Dial-out 57004 (dialout-iosxe.yaml) reads the
   # whole entry and otel.yaml transform/cisco keeps the same leaves (cisco.device-name_info): change both together.
   xe_cdp_info:
@@ -251,6 +292,25 @@ subscriptions:
       # container is subscribed and nx-normalize-interfaces keeps just these three leaves of it. MTU as the XE leaf above.
       - "openconfig:/interfaces/interface/ethernet/state"
       - "openconfig:/interfaces/interface/state/mtu"
+    mode: stream
+    encoding: json
+    stream-mode: sample
+    sample-interval: 300s
+    outputs:
+      - nats
+
+  # Optics DOM, like `show interface X transceiver details` (NX-OS): one leaf per sensor and lane of the port's optic
+  # (lane-items/FcotSensor-list, sensorId 1 Temperature, 2 Voltage, 3 Current, 4 Tx Power, 5 Rx Power): instant is the value,
+  # the four others the thresholds; vendorPn is the part number. 0.0 when the link is down. Copper and empty ports have no
+  # sensors. The OpenConfig transceiver model has no thresholds, so it is not used. nx-normalize-interfaces splits it per port.
+  nx_xcvr:
+    paths:
+      - "/Cisco-NX-OS-device:System/intf-items/phys-items/PhysIf-list/phys-items/fcot-items/vendorPn"
+      - "/Cisco-NX-OS-device:System/intf-items/phys-items/PhysIf-list/phys-items/fcot-items/lane-items/FcotSensor-list/instant"
+      - "/Cisco-NX-OS-device:System/intf-items/phys-items/PhysIf-list/phys-items/fcot-items/lane-items/FcotSensor-list/highAlarm"
+      - "/Cisco-NX-OS-device:System/intf-items/phys-items/PhysIf-list/phys-items/fcot-items/lane-items/FcotSensor-list/highWarning"
+      - "/Cisco-NX-OS-device:System/intf-items/phys-items/PhysIf-list/phys-items/fcot-items/lane-items/FcotSensor-list/lowAlarm"
+      - "/Cisco-NX-OS-device:System/intf-items/phys-items/PhysIf-list/phys-items/fcot-items/lane-items/FcotSensor-list/lowWarning"
     mode: stream
     encoding: json
     stream-mode: sample
@@ -553,6 +613,18 @@ processors:
         if (.tags["subscription-name"] == "xe_poe_stats" and (.tags["poe-port-detail_intf-name"] // .tags["intf-name"]) != null) then
           .tags.interface_name = (.tags["poe-port-detail_intf-name"] // .tags["intf-name"])
         else . end
+  # Optics DOM (IOS-XE): one value per event. The leaf names repeat across containers (input-power/instant and
+  # output-power/instant, ip-thold/high-alarm and op-thold/high-alarm), so the value name keeps its container
+  # (input-power_instant) through rename-metrics. The port is the list key transceiver_name (interface_name).
+  xe-xcvr-normalize:
+    event-jq:
+      expression: |
+        .[] |
+        if .tags["subscription-name"] == "xe_xcvr" then
+          .tags.interface_name = .tags.transceiver_name | del(.tags.transceiver_name)
+          | .values |= with_entries(.key |= (sub(".*/transceiver/"; "") | gsub("/"; "_")))
+        else . end
+
   # The switch's own MACs (port CPU) are not learned addresses.
   drop-xe-mac-cpu:
     event-drop:
@@ -651,6 +723,19 @@ processors:
               then {member: (try ($leaf.value | capture("id='(?<m>[^']+)'").m) catch $leaf.value)}
               elif ($leaf.key | endswith("/operMode")) then {mode: $leaf.value}
               else {($leaf.key | split("/") | last): $leaf.value} end)
+        elif ($ev.tags["subscription-name"] == "nx_xcvr") then
+          # Optics DOM: one metric per leaf (instant, highAlarm, ...) with the port, lane and sensor as labels. Keys carry list
+          # indexes, so the port (PhysIf-list.N/id), lane and sensor (FcotSensor-list.M/laneId, sensorId) are looked up from the
+          # same event. vendorPn (the part) is a port label.
+          ($ev.values | to_entries) as $kv
+          | ($kv | map({(.key): .value}) | add) as $all
+          | $kv[] | select(.key | test("FcotSensor-list\\.[0-9]+/(instant|highAlarm|highWarning|lowAlarm|lowWarning)$|fcot-items/vendorPn$"))
+          | . as $leaf
+          | ($leaf.key | capture("^(?<p>.*PhysIf-list\\.[0-9]+)/").p) as $port
+          | if ($leaf.key | test("FcotSensor")) then
+              ($leaf.key | capture("^(?<s>.*FcotSensor-list\\.[0-9]+)/(?<f>[^/]+)$")) as $m
+              | entry({interface_name: $all[$port + "/id"], lane: $all[$m.s + "/laneId"], sensor: $all[$m.s + "/sensorId"]}; {($m.f): $leaf.value})
+            else entry({interface_name: $all[$port + "/id"]}; {vendorPn: $leaf.value}) end
         elif ($ev.tags["subscription-name"] == "nx_arp_info") then
           # One object per AdjEp entry: the leaves of an entry share the path before the leaf name.
           ([$ev.values | to_entries[] | {idx: (.key | split("/") | .[:-1] | join("/")), f: (.key | split("/") | last), v: .value}]
@@ -808,6 +893,7 @@ outputs:
       - nx-normalize-interfaces
       - delete-nx-if-stats-fields
       - xe-poe-port-interface
+      - xe-xcvr-normalize
       - drop-if-stats-interfaces
       - drop-xe-mac-cpu
       - drop-xe-lag-empty

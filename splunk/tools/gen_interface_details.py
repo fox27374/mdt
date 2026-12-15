@@ -81,6 +81,25 @@ LOGS = (f"`mdt_syslog_index` host=\"{N}\" | eval severity=mvindex(severity, 0), 
         f"| eval tp={tokpath} | where match(message, \"(?<![\\d/])\" . tp . \"(?![\\d/])\") "
         "| table _time severity message | sort - _time | head 200")
 
+# Optics DOM of the port (mdt_xcvr): one row per sensor and lane. dom=0 without thresholds (copper, empty port): hidden.
+# status: "–" when the link is down (NX-OS reports 0 then) or there is no DOM; a threshold of 0 is unset.
+XCVR_EVAL = ("| eval dom=if(high_alarm != 0 OR low_alarm != 0 OR high_warn != 0 OR low_warn != 0, 1, 0) "
+             "| eval alarm=if((high_alarm != 0 AND value > high_alarm) OR (low_alarm != 0 AND value < low_alarm), 1, 0) "
+             "| eval warn=if((high_warn != 0 AND value > high_warn) OR (low_warn != 0 AND value < low_warn), 1, 0) "
+             "| eval status=case(dom == 0 OR oper_up == 0, \"–\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\")")
+# Table rows in the order of the CLI: Temperature, Voltage, Current, Tx Power, Rx Power; extra lanes get " lane N".
+XCVR_TABLE = ("| where dom == 1 "
+              "| eval Sensor=sensor.if(lane != \"1\", \" lane \".lane, \"\"), ord=case(sensor==\"Temperature\", 1, sensor==\"Voltage\", 2, sensor==\"Current\", 3, sensor==\"Tx Power\", 4, true(), 5) "
+              "| eval Value=if(status == \"–\", \"–\", tostring(round(value, 2))), \"High Alarm\"=tostring(round(high_alarm, 2)), \"High Warn\"=tostring(round(high_warn, 2)), "
+              "\"Low Warn\"=tostring(round(low_warn, 2)), \"Low Alarm\"=tostring(round(low_alarm, 2)), Status=status "
+              "| sort 0 ord Sensor | table Sensor Value \"High Alarm\" \"High Warn\" \"Low Warn\" \"Low Alarm\" Status")
+# One line chart per sensor: the value per lane, and the two warn thresholds as dashed lines (mvzip keeps each value with its series).
+def hist_spl(sensor):
+    return (f"| where sensor=\"{sensor}\" "
+            "| eval s=mvappend(\"lane \".lane, \"High warn\", \"Low warn\"), v=mvappend(coalesce(tostring(value), \"\"), coalesce(tostring(high_warn), \"\"), coalesce(tostring(low_warn), \"\")) "
+            "| eval x=mvzip(s, v, \"|\") | mvexpand x | rex field=x \"^(?<series>[^|]+)\\|(?<val>.*)$\" "
+            "| eval val=tonumber(val) | timechart span=5m avg(val) by series")
+
 # Link comparison: this port and its far end, totals over the whole time range.
 METRICS = [("Traffic in (GB)", "in_oct", 1e9), ("Traffic out (GB)", "out_oct", 1e9), ("Errors in", "in_err", 1),
            ("Errors out", "out_err", 1), ("CRC received", "crc", 1), ("Oversize received", "ov_rx", 1),
@@ -120,6 +139,8 @@ bases = {
     "ds_macs": MACS,
     "ds_logs": LOGS,
     "ds_flow": FLOW,
+    "ds_xcvr": f"| `mdt_xcvr({T_NODE}, $site$)` | where interface=\"{T_IF}\" | eval oper_up=$status:result.oper_up$ " + XCVR_EVAL,
+    "ds_xcvr_hist": f"| `mdt_xcvr_hist({T_NODE}, {T_IF}, $site$)` | where value != 0 OR high_warn != 0 OR low_warn != 0",
 }
 chains = {  # name: (base, post-process)
     "ds_hdr_status": ("ds_status", "| eval Status=case(admin_up==0, \"admin down\", oper_up==1, \"up\", true(), \"down\") | fields Status"),
@@ -147,6 +168,12 @@ chains = {  # name: (base, post-process)
     "ds_peak": ("ds_flow", f"{THIS} | eval util=round(max(coalesce(in_bps, 0), coalesce(out_bps, 0)) / $status:result.speed$ * 100, 1) "
                 "| stats max(util) as \"Peak utilization %\""),
     "ds_compare": ("ds_flow", COMPARE),
+    "ds_xcvr_table": ("ds_xcvr", XCVR_TABLE),
+    "ds_hist_rx": ("ds_xcvr_hist", hist_spl("Rx Power")),
+    "ds_hist_tx": ("ds_xcvr_hist", hist_spl("Tx Power")),
+    "ds_hist_temp": ("ds_xcvr_hist", hist_spl("Temperature")),
+    "ds_hist_cur": ("ds_xcvr_hist", hist_spl("Current")),
+    "ds_hist_volt": ("ds_xcvr_hist", hist_spl("Voltage")),
 }
 dataSources = {k: {"type": "ds.search", "name": k[3:], "options": {"query": q}} for k, q in bases.items()}
 dataSources["ds_status"]["options"]["enableSmartSources"] = True
@@ -186,6 +213,21 @@ viz = {
                               "&form.global_time.earliest=$global_time.earliest$&form.global_time.latest=$global_time.latest$&form.site=$site$",
                        "newTab": False}}]},
     "viz_logs": {**chart("splunk.table", "Syslog for this port, newest first", "ds_logs", count=50), "containerOptions": {"visibility": {"hideWhenNoData": True}}},
+    # Optics: hidden on ports without DOM (copper, empty). Status colours as in the telemetry ingest table.
+    "viz_xcvr": {**chart("splunk.table", "Transceiver (DOM): value and thresholds per sensor. – = link down", "ds_xcvr_table", count=10,
+                         columnFormat={"Status": {"rowBackgroundColors": "> primary | seriesByName(\"Status\") | matchValue(statusColors)"}}),
+                 "context": {"statusColors": [{"match": "ok", "value": "#53a051"}, {"match": "warn", "value": "#f8be34"}, {"match": "alarm", "value": "#dc4e41"}]},
+                 "containerOptions": {"visibility": {"hideWhenNoData": True}}},
+    "viz_hist_rx": {**chart("splunk.line", "Rx power (dBm). Dashed: warn thresholds", "ds_hist_rx", legendDisplay="bottom",
+                            lineDashStylesByField={"High warn": "dash", "Low warn": "dash"}), "containerOptions": {"visibility": {"hideWhenNoData": True}}},
+    "viz_hist_tx": {**chart("splunk.line", "Tx power (dBm). Dashed: warn thresholds", "ds_hist_tx", legendDisplay="bottom",
+                            lineDashStylesByField={"High warn": "dash", "Low warn": "dash"}), "containerOptions": {"visibility": {"hideWhenNoData": True}}},
+    "viz_hist_temp": {**chart("splunk.line", "Temperature (C). Dashed: warn thresholds", "ds_hist_temp", legendDisplay="bottom",
+                              lineDashStylesByField={"High warn": "dash", "Low warn": "dash"}), "containerOptions": {"visibility": {"hideWhenNoData": True}}},
+    "viz_hist_cur": {**chart("splunk.line", "Bias current (mA). Dashed: warn thresholds", "ds_hist_cur", legendDisplay="bottom",
+                             lineDashStylesByField={"High warn": "dash", "Low warn": "dash"}), "containerOptions": {"visibility": {"hideWhenNoData": True}}},
+    "viz_hist_volt": {**chart("splunk.line", "Voltage (V). Dashed: warn thresholds", "ds_hist_volt", legendDisplay="bottom",
+                              lineDashStylesByField={"High warn": "dash", "Low warn": "dash"}), "containerOptions": {"visibility": {"hideWhenNoData": True}}},
 }
 
 inputs = {
@@ -214,20 +256,24 @@ rows = [  # (item, x, y, w, h)
     ("viz_duplex", 0, 110, 480, 90), ("viz_autoneg", 480, 110, 480, 90), ("viz_mtu", 960, 110, 480, 90),
     ("viz_throughput", 0, 200, 720, 320), ("viz_errors", 720, 200, 720, 320),
     ("viz_compare", 0, 520, 1440, 420),
+    # Optics: the table, then the history per sensor. Hidden without DOM; the grid keeps the space.
+    ("viz_xcvr", 0, 940, 1440, 300),
+    ("viz_hist_rx", 0, 1240, 480, 280), ("viz_hist_tx", 480, 1240, 480, 280), ("viz_hist_temp", 960, 1240, 480, 280),
+    ("viz_hist_cur", 0, 1520, 720, 280), ("viz_hist_volt", 720, 1520, 720, 280),
     # Last row, side by side: both hide when empty and the grid keeps their space, so it is one row at the bottom.
-    ("viz_macs_table", 0, 940, 480, 400), ("viz_logs", 480, 940, 960, 400),
+    ("viz_macs_table", 0, 1800, 480, 400), ("viz_logs", 480, 1800, 960, 400),
 ]
 layout = {
     "type": "grid",
     "globalInputs": ["input_time", "input_site", "input_node", "input_interface"],
-    "layoutDefinitions": {"layout_1": {"type": "grid", "options": {"width": 1440, "height": 1340},
+    "layoutDefinitions": {"layout_1": {"type": "grid", "options": {"width": 1440, "height": 2200},
         "structure": [{"item": i, "type": "block", "position": {"x": x, "y": y, "w": w, "h": h}} for i, x, y, w, h in rows]}},
     "tabs": {"items": [{"label": "Interface", "layoutId": "layout_1"}]},
 }
 
 definition = {
     "title": "Interface Details",
-    "description": "One port: status, speed, traffic and error kinds, the far end of its CDP link, learned MACs and syslog.",
+    "description": "One port: status, speed, traffic and error kinds, the far end of its CDP link, optics (DOM), learned MACs and syslog.",
     "inputs": inputs,
     "defaults": {"dataSources": {"ds.search": {"options": {"queryParameters": {
         "earliest": "$global_time.earliest$", "latest": "$global_time.latest$"}, "refresh": "90s", "refreshType": "delay"}}}},
@@ -238,6 +284,6 @@ definition = {
 }
 
 xml = ('<dashboard version="2" theme="dark">\n    <label>Interface Details</label>\n'
-       '    <description>One port: status, speed, traffic, error kinds, CDP far end, MACs and syslog</description>\n'
+       '    <description>One port: status, speed, traffic, error kinds, CDP far end, optics, MACs and syslog</description>\n'
        '    <definition><![CDATA[\n' + json.dumps(definition, indent=1) + '\n    ]]></definition>\n</dashboard>\n')
 open(sys.argv[1] if len(sys.argv) > 1 else OUT, "w").write(xml)
