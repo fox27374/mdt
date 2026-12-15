@@ -358,6 +358,18 @@
       "subscription-name": "nx_xcvr"
     },
     "values": {
+      "transceiverType": "fiber"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/20",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
       "vendorPn": "FTLF8536P5BCL"
     }
   },
@@ -709,6 +721,18 @@
     },
     "values": {
       "lowWarning": "0.0"
+    }
+  },
+  {
+    "name": "nx_xcvr",
+    "timestamp": 1797333177664990208,
+    "tags": {
+      "interface_name": "eth1/21",
+      "source": "nx-test:57400",
+      "subscription-name": "nx_xcvr"
+    },
+    "values": {
+      "transceiverType": "copper"
     }
   },
   {

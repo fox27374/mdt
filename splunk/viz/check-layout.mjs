@@ -110,6 +110,20 @@ assert.equal(kind('eth1/12', 'up', 1e10), 'fibre');
 assert.equal(kind('Ethernet1/3', 'up', 1e9), 'fibre-slow');
 assert.equal(kind('GigabitEthernet1/0/2', 'admin down', 0), 'admin');
 assert.equal(kind('GigabitEthernet1/0/2', 'down', 0), 'down');
+// Media from the transceiver wins over the name: a C9500-16X SFP+ port (module 0) is fibre when its optic is, copper for a DAC.
+const media = (name, media, state = 'up', speed = 1e10) => portKind({ interface: name, state, speed: String(speed), media });
+assert.equal(media('TenGigabitEthernet1/0/1', 'fibre'), 'fibre');
+assert.equal(media('TenGigabitEthernet1/0/9', 'copper'), 'copper');
+assert.equal(media('TenGigabitEthernet1/0/9', 'copper', 'up', 1e9), 'copper');
+assert.equal(media('TenGigabitEthernet1/0/1', 'fibre', 'up', 1e9), 'fibre-slow');
+assert.equal(media('GigabitEthernet1/0/1', 'fibre', 'up', 1e9), 'fibre-slow');
+assert.equal(media('Ethernet1/3', 'copper', 'up', 1e9), 'copper');
+assert.equal(media('TenGigabitEthernet1/0/1', 'copper', 'admin down', 0), 'admin');
+// No media (or an unknown value): the name rule.
+assert.equal(media('TenGigabitEthernet1/0/1', '', 'up', 1e9), 'copper');
+assert.equal(media('TenGigabitEthernet1/0/1', '', 'up', 1e8), 'copper-slow');
+assert.equal(media('TenGigabitEthernet1/0/1', 'optical', 'up', 1e10), 'copper');
+assert.equal(kind('TenGigabitEthernet1/0/1', 'up', 1e10), 'copper'); // C9500-16X SFP+ by name alone: the bug media fixes
 
 // Known firewall model (PA-550 / PA-560): all 24 ports drawn; ports with a row fill their slot, the rest are placeholders.
 const paRows = ['ethernet1/3', 'ethernet1/4', 'ethernet1/15', 'ethernet1/16', 'ethernet1/22']

@@ -8,6 +8,7 @@
       "subscription-name": "xe_xcvr"
     },
     "values": {
+      "connector": "LC connector",
       "cur-thold_high-alarm": "15.0",
       "cur-thold_high-warn": "10.0",
       "cur-thold_low-alarm": "0.0",
@@ -45,6 +46,7 @@
       "subscription-name": "xe_xcvr"
     },
     "values": {
+      "connector": "LC connector",
       "cur-thold_high-alarm": "0.0",
       "cur-thold_high-warn": "0.0",
       "cur-thold_low-alarm": "0.0",
@@ -82,6 +84,7 @@
       "subscription-name": "xe_xcvr"
     },
     "values": {
+      "connector": "Copper pigtail",
       "cur-thold_high-alarm": "0.0",
       "cur-thold_high-warn": "0.0",
       "cur-thold_low-alarm": "0.0",
