@@ -82,15 +82,18 @@ LOGS = (f"`mdt_syslog_index` host=\"{N}\" | eval severity=mvindex(severity, 0), 
         "| table _time severity message | sort - _time | head 200")
 
 # Optics DOM of the port (mdt_xcvr): one row per sensor and lane. dom=0 without thresholds (copper, empty port): hidden.
-# status: "–" when the link is down (NX-OS reports 0 then) or there is no DOM; a threshold of 0 is unset.
+# status: "–" without DOM, and for Rx, Tx and current when the link is down (no alarm on unused ports); temperature and voltage
+# keep their status. shown=0 (value "–") without DOM or when a link sensor reads 0 on a down link (NX-OS laser off). A threshold of 0 is unset.
 XCVR_EVAL = ("| eval dom=if(high_alarm != 0 OR low_alarm != 0 OR high_warn != 0 OR low_warn != 0, 1, 0) "
              "| eval alarm=if((high_alarm != 0 AND value > high_alarm) OR (low_alarm != 0 AND value < low_alarm), 1, 0) "
              "| eval warn=if((high_warn != 0 AND value > high_warn) OR (low_warn != 0 AND value < low_warn), 1, 0) "
-             "| eval status=case(dom == 0 OR oper_up == 0, \"–\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\")")
+             "| eval link=if(sensor == \"Rx Power\" OR sensor == \"Tx Power\" OR sensor == \"Current\", 1, 0) "
+             "| eval shown=if(dom == 0 OR (oper_up == 0 AND link == 1 AND value == 0), 0, 1) "
+             "| eval status=case(dom == 0 OR (oper_up == 0 AND link == 1), \"–\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\")")
 # Table rows in the order of the CLI: Temperature, Voltage, Current, Tx Power, Rx Power; extra lanes get " lane N".
 XCVR_TABLE = ("| where dom == 1 "
               "| eval Sensor=sensor.if(lane != \"1\", \" lane \".lane, \"\"), ord=case(sensor==\"Temperature\", 1, sensor==\"Voltage\", 2, sensor==\"Current\", 3, sensor==\"Tx Power\", 4, true(), 5) "
-              "| eval Value=if(status == \"–\", \"–\", tostring(round(value, 2))), \"High Alarm\"=tostring(round(high_alarm, 2)), \"High Warn\"=tostring(round(high_warn, 2)), "
+              "| eval Value=if(shown == 0, \"–\", tostring(round(value, 2))), \"High Alarm\"=tostring(round(high_alarm, 2)), \"High Warn\"=tostring(round(high_warn, 2)), "
               "\"Low Warn\"=tostring(round(low_warn, 2)), \"Low Alarm\"=tostring(round(low_alarm, 2)), Status=status "
               "| sort 0 ord Sensor | table Sensor Value \"High Alarm\" \"High Warn\" \"Low Warn\" \"Low Alarm\" Status")
 # One line chart per sensor: the value per lane, and the two warn thresholds as dashed lines (mvzip keeps each value with its series).

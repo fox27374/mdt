@@ -497,7 +497,7 @@
    "type": "ds.search",
    "name": "xcvr",
    "options": {
-    "query": "| `mdt_xcvr($tk_node$, $site$)` | join type=left node interface [| `mdt_if_status($tk_node$, $site$)` | fields node interface oper_up] | eval dom=if(high_alarm != 0 OR low_alarm != 0 OR high_warn != 0 OR low_warn != 0, 1, 0) | eval alarm=if((high_alarm != 0 AND value > high_alarm) OR (low_alarm != 0 AND value < low_alarm), 1, 0) | eval warn=if((high_warn != 0 AND value > high_warn) OR (low_warn != 0 AND value < low_warn), 1, 0) | eval status=case(dom == 0 OR oper_up == 0, \"\u2013\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\") | join type=left node interface [| `mdt_xcvr_part($tk_node$)` | fields node interface part]"
+    "query": "| `mdt_xcvr($tk_node$, $site$)` | join type=left node interface [| `mdt_if_status($tk_node$, $site$)` | fields node interface oper_up] | eval dom=if(high_alarm != 0 OR low_alarm != 0 OR high_warn != 0 OR low_warn != 0, 1, 0) | eval alarm=if((high_alarm != 0 AND value > high_alarm) OR (low_alarm != 0 AND value < low_alarm), 1, 0) | eval warn=if((high_warn != 0 AND value > high_warn) OR (low_warn != 0 AND value < low_warn), 1, 0) | eval link=if(sensor == \"Rx Power\" OR sensor == \"Tx Power\" OR sensor == \"Current\", 1, 0) | eval shown=if(dom == 0 OR (oper_up == 0 AND link == 1 AND value == 0), 0, 1) | eval status=case(dom == 0 OR (oper_up == 0 AND link == 1), \"\u2013\", alarm == 1, \"alarm\", warn == 1, \"warn\", true(), \"ok\") | join type=left node interface [| `mdt_xcvr_part($tk_node$)` | fields node interface part]"
    }
   },
   "ds_logs": {
@@ -544,7 +544,7 @@
    "name": "optics",
    "options": {
     "extend": "ds_xcvr",
-    "query": "| where dom == 1 | eval rk=case(status == \"alarm\", 0, status == \"warn\", 1, status == \"ok\", 2, true(), 3) | eval Rx=if(sensor == \"Rx Power\" AND status != \"\u2013\", value, null()), Tx=if(sensor == \"Tx Power\" AND status != \"\u2013\", value, null()), Temp=if(sensor == \"Temperature\" AND status != \"\u2013\", value, null()) | stats min(rk) as rk max(Rx) as Rx max(Tx) as Tx max(Temp) as Temp first(part) as Part by node interface | eval Rx=round(Rx, 2), Tx=round(Tx, 2), Temp=round(Temp, 2) | fillnull value=\"\u2013\" Rx Tx Temp | fillnull value=\"\" Part | eval \"Worst status\"=case(rk == 0, \"alarm\", rk == 1, \"warn\", rk == 2, \"ok\", true(), \"\u2013\") | rename interface as Port, Rx as \"Rx (dBm)\", Tx as \"Tx (dBm)\", Temp as \"Temp (C)\" | sort 0 rk Port | table Port Part \"Rx (dBm)\" \"Tx (dBm)\" \"Temp (C)\" \"Worst status\""
+    "query": "| where dom == 1 | eval rk=case(status == \"alarm\", 0, status == \"warn\", 1, status == \"ok\", 2, true(), 3) | eval Rx=if(sensor == \"Rx Power\" AND shown == 1, value, null()), Tx=if(sensor == \"Tx Power\" AND shown == 1, value, null()), Temp=if(sensor == \"Temperature\" AND shown == 1, value, null()) | stats min(rk) as rk max(Rx) as Rx max(Tx) as Tx max(Temp) as Temp first(part) as Part by node interface | eval Rx=round(Rx, 2), Tx=round(Tx, 2), Temp=round(Temp, 2) | fillnull value=\"\u2013\" Rx Tx Temp | fillnull value=\"\" Part | eval \"Worst status\"=case(rk == 0, \"alarm\", rk == 1, \"warn\", rk == 2, \"ok\", true(), \"\u2013\") | rename interface as Port, Rx as \"Rx (dBm)\", Tx as \"Tx (dBm)\", Temp as \"Temp (C)\" | sort 0 rk Port | table Port Part \"Rx (dBm)\" \"Tx (dBm)\" \"Temp (C)\" \"Worst status\""
    }
   },
   "ds_throughput": {
