@@ -111,23 +111,36 @@ The monitor can hold the settings, show a diff of the rendered configs, apply th
 back. Enable `./components/manager` in `kustomization.yaml` (with `otel` and `targets-consul` on), then:
 
 ```bash
-kubectl -n mdt create secret generic mdt-admin --from-literal=token=$(openssl rand -hex 24)
 kubectl apply -k gnmic/k8s
-kubectl -n mdt port-forward svc/monitor 8080:8080
+kubectl -n mdt logs deploy/monitor | grep "first admin password"
+kubectl -n mdt port-forward svc/monitor 8443:8443
 ```
 
-The writes need the token: `TOKEN=$(kubectl -n mdt get secret mdt-admin -o jsonpath='{.data.token}' | base64 -d)`.
-Without the Secret the writes return 503. Reads need no token.
+Open https://localhost:8443 and log in as `admin` with the password from the log. The monitor logs it once, at its first
+start, and asks for a new one at the first login. The certificate is self-signed and created at the first start (Secret
+`mdt-tls`); to use your own, replace the Secret with a `kubernetes.io/tls` one and restart the monitor. If the first
+password is lost before the first login, delete Secret `mdt-admin` and restart the monitor: a new one is generated.
+
+Scripts can use a Bearer token instead of the login: add a `token` key to Secret `mdt-admin` (without it, Bearer auth is
+off), then send `Authorization: Bearer <token>`:
 
 ```bash
-curl -s localhost:8080/api/v1/settings > settings.yaml          # the applied settings (YAML)
+kubectl -n mdt patch secret mdt-admin --type merge -p "{\"stringData\":{\"token\":\"$(openssl rand -hex 24)\"}}"
+TOKEN=$(kubectl -n mdt get secret mdt-admin -o jsonpath='{.data.token}' | base64 -d)
+```
+
+Reads and writes need the login or the token; `/api/status` and `/healthz` need none. Without the mdt-admin Secret the
+API answers 503.
+
+```bash
+curl -sk -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/settings > settings.yaml  # applied settings (YAML)
 # edit settings.yaml, then the draft (YAML or JSON body; unknown fields and bad values return 400 with the field names)
-curl -s -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @settings.yaml localhost:8080/api/v1/draft
-curl -s localhost:8080/api/v1/diff                              # unified diff of the rendered configs
-curl -s -X POST -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/apply
-curl -s localhost:8080/api/v1/history                           # last 10 applies, newest first
-curl -s -X POST -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/rollback/3
-curl -s localhost:8080/api/v1/catalog                           # subscriptions and profiles
+curl -sk -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @settings.yaml https://localhost:8443/api/v1/draft
+curl -sk -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/diff          # unified diff of the rendered configs
+curl -sk -X POST -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/apply
+curl -sk -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/history       # last 10 applies, newest first
+curl -sk -X POST -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/rollback/3
+curl -sk -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/catalog       # subscriptions and profiles
 ```
 
 Apply writes the `mdt-gnmic-config` and `mdt-otel-config` ConfigMaps. Each Deployment carries the hash of the file it

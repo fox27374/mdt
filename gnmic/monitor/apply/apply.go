@@ -64,6 +64,8 @@ type Cluster interface {
 	CreateConfigMap(ctx context.Context, cm *kube.ConfigMap) error
 	UpdateConfigMap(ctx context.Context, cm *kube.ConfigMap) error
 	GetSecret(ctx context.Context, name string) (*kube.Secret, error)
+	CreateSecret(ctx context.Context, s *kube.Secret) error
+	UpdateSecret(ctx context.Context, s *kube.Secret) error
 	GetDeployment(ctx context.Context, name string) (*kube.Deployment, error)
 	PatchDeployment(ctx context.Context, name string, annotations map[string]string) error
 }
@@ -116,6 +118,9 @@ func (m *Manager) Init(ctx context.Context) error {
 }
 
 func (m *Manager) initialize(ctx context.Context) error {
+	if err := m.EnsureAdmin(ctx); err != nil {
+		return err
+	}
 	s, err := m.Current(ctx)
 	if errors.Is(err, kube.ErrNotFound) {
 		s = settings.Default()

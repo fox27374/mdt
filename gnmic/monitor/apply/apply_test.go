@@ -70,6 +70,22 @@ func (f *fakeCluster) GetSecret(_ context.Context, name string) (*kube.Secret, e
 	return s, nil
 }
 
+func (f *fakeCluster) CreateSecret(_ context.Context, sec *kube.Secret) error {
+	if _, ok := f.secrets[sec.Metadata.Name]; ok {
+		return errors.New("already exists")
+	}
+	f.secrets[sec.Metadata.Name] = sec
+	return nil
+}
+
+func (f *fakeCluster) UpdateSecret(_ context.Context, sec *kube.Secret) error {
+	if _, ok := f.secrets[sec.Metadata.Name]; !ok {
+		return kube.ErrNotFound
+	}
+	f.secrets[sec.Metadata.Name] = sec
+	return nil
+}
+
 func (f *fakeCluster) GetDeployment(_ context.Context, name string) (*kube.Deployment, error) {
 	d, ok := f.deployments[name]
 	if !ok {

@@ -7,11 +7,16 @@ rules:
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "list", "create", "update", "patch"]
-  # The admin token only: no list, and no other Secret (gnmic-env and otel-env are not read by the monitor).
+  # The admin Secret (password hash, must-change, token) and the TLS Secret, by name only: no list, and no other
+  # Secret (gnmic-env and otel-env are not read by the monitor). They are created at the first start.
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["mdt-admin"]
-    verbs: ["get"]
+    resourceNames: ["mdt-admin", "mdt-tls"]
+    verbs: ["get", "update"]
+  # create cannot be limited by name: any Secret in the namespace can be created, not read or changed.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
   # Collector discovery: the gnmic pods by label.
   - apiGroups: [""]
     resources: ["pods"]

@@ -203,6 +203,9 @@ Actions on each `v*` tag. It is a ClusterIP Service on port 8080, so open the UI
 kubectl -n mdt port-forward svc/monitor 8080:8080   # then http://localhost:8080
 ```
 
+With the manager component (`gnmic/k8s/components/manager`) the monitor serves only HTTPS on 8443 behind a login. The
+first admin password is in the monitor log; see [Manager (preview)](gnmic/k8s/README.md#manager-preview).
+
 The Kubernetes manifest leaves the podman-only settings (`LOCAL_HOST_NAME`, `HOSTS`, `CONTAINER_EXPORTERS`) unset, so
 the monitor shows no host or container rows there. The gnmic collector checks are off (`COLLECTORS` is empty) because the
 gnmic pods have random names. The otel check is on only while the `components/otel` component is in the kustomization.

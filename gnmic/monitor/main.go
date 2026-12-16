@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -77,6 +78,7 @@ func statusHandler(st *Store) http.HandlerFunc {
 func main() {
 	// Read environment variables
 	listen := env("LISTEN", ":8080")
+	listenTLS := env("LISTEN_TLS", ":8443") // manager mode serves HTTPS only, on this address
 	collectorsStr := collectorSpecs(os.LookupEnv)
 	collectorsK8sSelector := env("COLLECTORS_K8S_SELECTOR", "")
 	managerMode := env("MANAGER", "")
@@ -226,14 +228,25 @@ func main() {
 		Addr:    listen,
 		Handler: mux,
 	}
+	serve := server.ListenAndServe
+	if mgr != nil {
+		// The certificate is read once here: a replaced mdt-tls Secret takes effect after a restart.
+		cert, err := mgr.EnsureTLS(ctx, kc.Namespace())
+		if err != nil {
+			log.Fatalf("manager certificate: %v", err)
+		}
+		server.Addr = listenTLS
+		server.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		serve = func() error { return server.ListenAndServeTLS("", "") }
+	}
 
 	// Log startup
-	log.Printf("listening on %s", listen)
+	log.Printf("listening on %s", server.Addr)
 
 	// Start server in a goroutine
 	serverErr := make(chan error, 1)
 	go func() {
-		serverErr <- server.ListenAndServe()
+		serverErr <- serve()
 	}()
 
 	// Wait for shutdown signal or server error

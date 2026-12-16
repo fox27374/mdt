@@ -1,7 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
-# Manager (preview, ADR 0001 phase 2): the monitor keeps the settings in ConfigMaps, applies the rendered configs and
-# restarts the gnmic and otel Deployments. Needs components/otel and components/targets-consul: the patches below
+# Manager (preview, ADR 0001 phases 2 and 3a): the monitor keeps the settings in ConfigMaps, applies the rendered configs
+# and restarts the gnmic and otel Deployments. The manager serves HTTPS on 8443 only, behind a login (see the
+# monitor README section "Manager"). Needs components/otel and components/targets-consul: the patches below
 # target the otel-collector Deployment and gnmic loads mdt-consul.yaml, which targets-consul sets up. Enable it in
 # gnmic/k8s/kustomization.yaml's components: list, with the other two on.
 resources:
@@ -13,3 +14,24 @@ patches:
   - path: patches/gnmic.yaml
   - path: patches/gnmic-output.yaml
   - path: patches/otel-collector.yaml
+  # The monitor listens on HTTPS 8443 (LISTEN_TLS default) instead of plain 8080: container port, probes, Service port.
+  - target:
+      kind: Deployment
+      name: monitor
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/ports/0/containerPort
+        value: 8443
+      - op: add
+        path: /spec/template/spec/containers/0/livenessProbe/httpGet/scheme
+        value: HTTPS
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe/httpGet/scheme
+        value: HTTPS
+  - target:
+      kind: Service
+      name: monitor
+    patch: |-
+      - op: add
+        path: /spec/ports/0/port
+        value: 8443
