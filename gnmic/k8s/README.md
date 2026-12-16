@@ -143,7 +143,9 @@ curl -sk -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/diff   
 curl -sk -X POST -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/apply
 curl -sk -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/history       # last 10 applies, newest first
 curl -sk -X POST -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/rollback/3
-curl -sk -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/catalog       # subscriptions and profiles
+curl -sk -H "Authorization: Bearer $TOKEN" https://localhost:8443/api/v1/catalog       # subscriptions and platforms
+curl -sk -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"address":"10.0.0.1","platform":"iosxe","credentials":"SWITCH"}' https://localhost:8443/api/v1/targets/test
 ```
 
 Apply writes the `mdt-gnmic-config` and `mdt-otel-config` ConfigMaps. Each Deployment carries the hash of the file it
@@ -154,9 +156,47 @@ Collectors are the gnmic pods, found by the label `app=gnmic`.
 ### Forms in the browser
 
 Open https://localhost:8443/manager after the login (the status page at `/` has a Settings link). The page edits the
-draft: subscriptions per profile with their credential set, the credential sets, the OpenTelemetry and Splunk settings,
-the diff, Apply and the history with Rollback. A first-run wizard opens while the history has no admin apply; Skip hides it.
-The add-on for an existing collector is at `/api/v1/render/otel-addon.yaml`.
+draft in tabs: subscription profiles, credential sets, sites, targets, the matrix, platform defaults and the
+OpenTelemetry and Splunk settings. Below the tabs are the diff, Apply and the history with Rollback. A first-run wizard
+opens while the history has no admin apply; Skip hides it. The add-on for an existing collector is at
+`/api/v1/render/otel-addon.yaml`.
+
+### Target model
+
+The settings have four kinds of objects; the matrix assigns them to the targets:
+
+- *Subscription profiles*: a name, a platform (IOS-XE, NX-OS, WLC, PAN-OS) and any subset of that platform's catalog
+  subscriptions. `<platform>-default` is the catalog default. A profile used by a target or a platform default cannot be
+  deleted (the API names the user).
+- *Credential sets*: as before. Each platform has a default set (and a default profile) for new targets.
+- *Sites*: a name and a description. A target's site is its consul `site` meta and so its `telemetry_site`; a target without
+  one keeps the site of its hostname.
+- *Targets*: name (lower case host name), address, platform, port (empty: the platform's port, 57400, PAN-OS 9339),
+  profile, credential set and site. Test connection runs gNMI Capabilities over TLS with the target's credential set
+  and shows the gNMI version and the number of models. The credentials come from `mdt-credentials`, else from
+  `gnmic-env` (read only, the same keys `<SET>_USERNAME` and `<SET>_PASSWORD`).
+
+The matrix has one row per target with its profile (of its platform), credential set and site, filters by platform and
+site, and a bulk bar for the selected rows. A profile of another platform is skipped in the bulk assignment.
+
+Every change goes into the draft; Apply deploys it. The API takes the whole draft, so the menus are the draft's JSON
+(`GET`/`PUT /api/v1/draft?format=json`): `subscription-profiles`, `platform-defaults`, `sites`, `targets`.
+
+Each (subscription profile, credential set) pair used by a target or a platform default is one gnmic consul service.
+The default profile with the platform's default set keeps its name `gnmi-<platform>`; any other pair is
+`gnmi-<profile>--<set in lower case>`. A new pair adds a service to `mdt-consul.yaml` and restarts gnmic. Retagging a
+target to a pair already in use restarts nothing.
+
+### Consul registrations
+
+The manager registers the targets of the applied settings in consul through the agent API (`CONSUL_ADDR`, default
+`http://consul:8500`): service name = the target's gnmic service, id = the target name, meta `managed-by=mdt` and
+`site`. It does this every 60 s and right after each Apply or Rollback, and removes the registrations of targets the
+settings no longer have. The status view shows the result as component `targets` ("N registered, M errors").
+
+It touches only services with `managed-by=mdt`. Registrations in `components/targets-consul/files/targets.hcl` have no
+such meta and stay as they are; an `id` that is used by one of them is reported as an error and not overwritten. Keep a
+target in one of the two places only.
 
 Credentials and the HEC token are write-only. The forms store them in the Secrets `mdt-credentials` (per set
 `<PREFIX>_USERNAME` and `<PREFIX>_PASSWORD`) and `mdt-otel` (`SPLUNK_HEC_TOKEN`). The gnmic and otel-collector pods read

@@ -1,10 +1,10 @@
-// The manager page (ADR 0001, phase 3b): forms on the draft, the diff, Apply, history and the write-only values.
+// The manager page (ADR 0001, phases 3b and 4a): forms on the draft, the diff, Apply, history and the write-only values.
 // The draft is edited as JSON (GET /api/v1/draft?format=json); the API takes it back as JSON too. Secret values go
 // straight to their endpoints and are never kept in this page after the request.
 "use strict";
 
 const state = {
-	catalog: { subscriptions: [], profiles: [] },
+	catalog: { subscriptions: [], profiles: [] }, // profiles: the catalog platforms (name, port, credentials, subscriptions)
 	draft: null,
 	creds: [], // [{name, set}] from GET /api/v1/credentials
 	tokenSet: false,
@@ -14,12 +14,23 @@ const state = {
 	mustChange: false,
 	wizardSkipped: false,
 	wizardStep: 0,
+	tab: "profiles",
+	selected: new Set(), // target names selected in the matrix
+	matrixPlatform: "",
+	matrixSite: "",
 };
 
 const $ = (id) => document.getElementById(id);
 
-// h builds an element: props are attributes, boolean properties (checked, disabled, hidden) or text; children are
-// nodes or strings.
+const KEEP = "__keep__"; // a bulk choice that leaves the value of each row as it is
+const NONE = "__none__"; // the site choice that clears the site (the hostname is the site again)
+
+const profileNameRe = /^[a-z0-9_-]+$/;
+const siteNameRe = /^[a-z0-9][a-z0-9-]*$/;
+const hostNameRe = /^[a-z0-9][a-z0-9._-]*$/;
+
+// h builds an element: props are attributes, boolean properties (checked, disabled, hidden, selected) or text; children
+// are nodes or strings.
 function h(tag, props = {}, ...children) {
 	const el = document.createElement(tag);
 	for (const [k, v] of Object.entries(props)) {
@@ -35,6 +46,12 @@ function h(tag, props = {}, ...children) {
 		el.append(c instanceof Node ? c : document.createTextNode(String(c)));
 	}
 	return el;
+}
+
+// select builds a drop-down from [value, text] pairs; onchange gets the chosen value.
+function select(label, options, value, onchange) {
+	return h("select", { "aria-label": label, onchange: (e) => onchange(e.target.value) },
+		options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value })));
 }
 
 class ApiError extends Error {
@@ -178,17 +195,16 @@ async function refreshStatus() {
 	state.diff = diff;
 }
 
-// ensureShape fills in the parts of the draft the forms write to. A catalog profile missing from the draft gets an
-// empty subscription list, which the server refuses until a subscription is checked.
+// ensureShape fills in the parts of the draft the forms write to.
 function ensureShape() {
 	const d = state.draft;
 	d["credential-sets"] = d["credential-sets"] || {};
-	d.profiles = d.profiles || {};
+	d["subscription-profiles"] = d["subscription-profiles"] || {};
+	d["platform-defaults"] = d["platform-defaults"] || {};
+	d.sites = d.sites || {};
+	d.targets = d.targets || [];
 	d.otel = d.otel || {};
 	d.otel.indexes = d.otel.indexes || {};
-	for (const p of state.catalog.profiles) {
-		if (!d.profiles[p.name]) d.profiles[p.name] = { subscriptions: [], credentials: p.credentials };
-	}
 }
 
 async function refreshDiff() {
@@ -201,42 +217,147 @@ async function putDraft() {
 	await refreshDiff();
 }
 
+// --- helpers on the draft ------------------------------------------------------------------------------------------
+
+const profiles = () => state.draft["subscription-profiles"];
+const sitesOf = () => state.draft.sites;
+const sets = () => Object.keys(state.draft["credential-sets"]).sort();
+const platformOf = (name) => state.catalog.profiles.find((p) => p.name === name);
+const platformNames = () => state.catalog.profiles.map((p) => p.name);
+const subInfo = (name) => state.catalog.subscriptions.find((s) => s.name === name) || {};
+
+// profilesFor lists the subscription profile names of a platform.
+function profilesFor(platform) {
+	return Object.keys(profiles()).filter((n) => profiles()[n].platform === platform).sort();
+}
+
+// profileUsers and siteUsers name the targets and platform defaults that refer to a profile, site or set.
+function profileUsers(name) {
+	const users = state.draft.targets.filter((t) => t.profile === name).map((t) => "target " + t.name);
+	for (const [platform, d] of Object.entries(state.draft["platform-defaults"])) {
+		if (d.profile === name) users.push("platform default " + platform);
+	}
+	return users;
+}
+
+function siteUsers(name) {
+	return state.draft.targets.filter((t) => t.site === name).map((t) => "target " + t.name);
+}
+
+function setUsers(name) {
+	const users = state.draft.targets.filter((t) => t.credentials === name).map((t) => "target " + t.name);
+	for (const [platform, d] of Object.entries(state.draft["platform-defaults"])) {
+		if (d.credentials === name) users.push("platform default " + platform);
+	}
+	return users;
+}
+
+// renderAll redraws every part from the draft and the server status.
 function renderAll() {
 	renderWizard();
-	renderSubscriptions();
+	renderTabs();
+	renderProfiles();
 	renderCredentials();
+	renderSites();
+	renderTargets();
+	renderMatrix();
+	renderDefaults();
 	renderOtel();
 	renderChanges();
 	renderHistory();
 }
 
-// --- subscriptions -------------------------------------------------------------------------------------------------
+// --- tabs ----------------------------------------------------------------------------------------------------------
 
-function renderSubscriptions() {
-	const root = $("subscriptions");
-	const subs = Object.fromEntries(state.catalog.subscriptions.map((s) => [s.name, s]));
-	const sets = Object.keys(state.draft["credential-sets"]).sort();
-	root.replaceChildren(...state.catalog.profiles.map((p) => {
-		const dp = state.draft.profiles[p.name];
-		const select = h("select", { "aria-label": "credential set of " + p.name, onchange: (e) => { dp.credentials = e.target.value; } },
-			sets.map((s) => h("option", { value: s, text: s, selected: s === dp.credentials })));
-		const group = h("div", { "data-field": `profiles.${p.name}.subscriptions` },
-			p.subscriptions.map((name) => {
-				const s = subs[name];
-				const box = h("input", { type: "checkbox", checked: dp.subscriptions.includes(name) });
-				box.addEventListener("change", () => {
-					dp.subscriptions = p.subscriptions.filter((n) => (n === name ? box.checked : dp.subscriptions.includes(n)));
-				});
-				const dashboards = s && s.dashboards && s.dashboards.length ? "used by " + s.dashboards.join(", ") : "no dashboard";
-				return h("label", { class: "sub" }, box, " " + name,
-					h("span", { class: "desc", text: `${s ? s.description : ""} · every ${s ? s.interval : "?"} · ${dashboards}` }));
-			}));
-		return h("div", { class: "card" },
-			h("h3", { text: `${p.name} (port ${p.port})` }),
-			h("div", { class: "row" }, h("span", { text: "Credential set: " }), select, select.options.length ? "" : h("span", { class: "muted", text: "add a set below first" })),
-			group);
-	}));
+function renderTabs() {
+	for (const panel of document.querySelectorAll("section[data-tab]")) {
+		panel.hidden = panel.dataset.tab !== state.tab;
+	}
+	for (const b of document.querySelectorAll("#tabs button")) {
+		b.setAttribute("aria-selected", String(b.dataset.tab === state.tab));
+	}
 }
+
+for (const b of document.querySelectorAll("#tabs button")) {
+	b.addEventListener("click", () => {
+		state.tab = b.dataset.tab;
+		renderTabs();
+	});
+}
+
+// --- subscription profiles -----------------------------------------------------------------------------------------
+
+function renderProfiles() {
+	const root = $("profiles");
+	const subs = Object.fromEntries(state.catalog.subscriptions.map((s) => [s.name, s]));
+	const names = Object.keys(profiles()).sort();
+	root.replaceChildren(...names.map((n) => profileCard(n, profiles()[n], subs)));
+	if (!names.length) root.append(h("p", { class: "muted", text: "No subscription profile yet." }));
+	$("newProfilePlatform").replaceChildren(...platformNames().map((p) => h("option", { value: p, text: p })));
+}
+
+// profileCard is one profile: name, platform, the subscriptions of the platform as checkboxes, and delete.
+function profileCard(name, p, subs) {
+	const cp = platformOf(p.platform);
+	const nameIn = h("input", { type: "text", value: name, "aria-label": "name of the profile" });
+	nameIn.addEventListener("change", run(async () => renameProfile(name, nameIn.value.trim())));
+	const boxes = cp ? cp.subscriptions.map((sn) => {
+		const s = subs[sn] || {};
+		const box = h("input", { type: "checkbox", checked: p.subscriptions.includes(sn) });
+		box.addEventListener("change", () => {
+			p.subscriptions = cp.subscriptions.filter((n) => (n === sn ? box.checked : p.subscriptions.includes(n)));
+		});
+		const dashboards = s.dashboards && s.dashboards.length ? "used by " + s.dashboards.join(", ") : "no dashboard";
+		return h("label", { class: "sub" }, box, " " + sn,
+			h("span", { class: "desc", text: `${s.description || ""} · every ${s.interval || "?"} · ${dashboards}` }));
+	}) : [];
+	const del = h("button", { type: "button", text: "Delete profile", onclick: run(async () => {
+		const users = profileUsers(name);
+		if (users.length) throw new ApiError(409, [`subscription-profiles.${name}: used by ${users.join(", ")}: give them another profile first`]);
+		delete profiles()[name];
+		renderAll();
+		setStatus(`profile ${name} deleted in the draft`);
+	}) });
+	return h("div", { class: "card", "data-field": "subscription-profiles." + name },
+		h("div", { class: "row" }, h("span", { text: "Name " }), nameIn,
+			h("span", { text: "Platform " }), select("platform of " + name, platformNames().map((x) => [x, x]), p.platform, (v) => {
+				p.platform = v;
+				p.subscriptions = (platformOf(v) || { subscriptions: [] }).subscriptions.filter((n) => p.subscriptions.includes(n));
+				renderAll();
+			}),
+			h("span", { class: "muted", text: `${profilesFor(p.platform).length} profiles on ${p.platform}` }), del),
+		h("div", { "data-field": `subscription-profiles.${name}.subscriptions` }, boxes));
+}
+
+async function renameProfile(oldName, newName) {
+	const ps = profiles();
+	if (newName === oldName) return;
+	if (!profileNameRe.test(newName) || newName in ps) {
+		throw new ApiError(400, [`subscription-profiles.${oldName}: ${newName ? "name is not free or not valid" : "name is required"}`]);
+	}
+	ps[newName] = ps[oldName];
+	delete ps[oldName];
+	for (const t of state.draft.targets) {
+		if (t.profile === oldName) t.profile = newName;
+	}
+	for (const d of Object.values(state.draft["platform-defaults"])) {
+		if (d.profile === oldName) d.profile = newName;
+	}
+	renderAll();
+}
+
+$("addProfileBtn").addEventListener("click", run(async () => {
+	const input = $("newProfileName");
+	const name = input.value.trim();
+	const platform = $("newProfilePlatform").value;
+	if (!profileNameRe.test(name) || name in profiles()) {
+		throw new ApiError(400, [`subscription-profiles.${name || "new"}: name must be lower case letters, digits, _ or -, and free`]);
+	}
+	const subscriptions = platformOf(platform).subscriptions.filter((sn) => subInfo(sn).default);
+	profiles()[name] = { platform, subscriptions };
+	input.value = "";
+	renderAll();
+}));
 
 // --- credentials ---------------------------------------------------------------------------------------------------
 
@@ -252,21 +373,19 @@ function derivePrefix(name) {
 	return unique;
 }
 
-function usedBy(name) {
-	return Object.entries(state.draft.profiles).filter(([, p]) => p.credentials === name).map(([n]) => n);
-}
-
 function renameSet(oldName, newName) {
-	const sets = state.draft["credential-sets"];
+	const cs = state.draft["credential-sets"];
 	if (newName === oldName) return;
-	if (!setNameRe.test(newName) || newName in sets) {
-		showErrors([`credential-sets.${oldName}: ${newName ? "name is not free or not valid" : "name is required"}`]);
-		return;
+	if (!setNameRe.test(newName) || newName in cs) {
+		throw new ApiError(400, [`credential-sets.${oldName}: ${newName ? "name is not free or not valid" : "name is required"}`]);
 	}
-	sets[newName] = sets[oldName];
-	delete sets[oldName];
-	for (const p of Object.values(state.draft.profiles)) {
-		if (p.credentials === oldName) p.credentials = newName;
+	cs[newName] = cs[oldName];
+	delete cs[oldName];
+	for (const d of Object.values(state.draft["platform-defaults"])) {
+		if (d.credentials === oldName) d.credentials = newName;
+	}
+	for (const t of state.draft.targets) {
+		if (t.credentials === oldName) t.credentials = newName;
 	}
 	const entry = state.creds.find((c) => c.name === oldName);
 	if (entry) entry.name = newName;
@@ -291,7 +410,7 @@ function credentialCard(name) {
 		renderCredentials();
 	}) });
 	const del = h("button", { type: "button", text: "Delete set", onclick: run(async () => {
-		const users = usedBy(name);
+		const users = setUsers(name);
 		if (users.length) throw new ApiError(409, [`credential-sets.${name}: used by ${users.join(", ")}: give them another set first`]);
 		// The server must not reference the set when its values go: save the draft, delete the values (404 when
 		// there are none), then save the draft without the set.
@@ -315,7 +434,7 @@ function credentialCard(name) {
 
 function renderCredentials() {
 	const root = $("credentials");
-	const names = Object.keys(state.draft["credential-sets"]).sort();
+	const names = sets();
 	root.replaceChildren(...names.map(credentialCard));
 	if (!names.length) root.append(h("p", { class: "muted", text: "No credential set yet." }));
 }
@@ -324,13 +443,238 @@ $("addSetBtn").addEventListener("click", run(async () => {
 	const input = $("newSetName");
 	const name = input.value.trim();
 	if (!setNameRe.test(name) || name in state.draft["credential-sets"]) {
-		showErrors([`credential-sets.${name || "new"}: name must start with a letter, then letters, digits, _ or -, and be free`]);
-		return;
+		throw new ApiError(400, [`credential-sets.${name || "new"}: name must start with a letter, then letters, digits, _ or -, and be free`]);
 	}
 	state.draft["credential-sets"][name] = derivePrefix(name);
 	input.value = "";
 	renderAll();
 }));
+
+// --- sites ---------------------------------------------------------------------------------------------------------
+
+function renderSites() {
+	const root = $("sites");
+	const names = Object.keys(sitesOf()).sort();
+	root.replaceChildren(...names.map((n) => siteCard(n, sitesOf()[n])));
+	if (!names.length) root.append(h("p", { class: "muted", text: "No site yet." }));
+}
+
+function siteCard(name, site) {
+	const nameIn = h("input", { type: "text", value: name, "aria-label": "name of the site" });
+	nameIn.addEventListener("change", run(async () => {
+		const to = nameIn.value.trim();
+		if (to === name) return;
+		if (!siteNameRe.test(to) || to in sitesOf()) throw new ApiError(400, [`sites.${name}: name is not free or not valid`]);
+		sitesOf()[to] = site;
+		delete sitesOf()[name];
+		for (const t of state.draft.targets) {
+			if (t.site === name) t.site = to;
+		}
+		renderAll();
+	}));
+	const desc = h("input", { type: "text", value: site.description || "", "aria-label": "description of " + name });
+	desc.addEventListener("input", () => { site.description = desc.value; });
+	const del = h("button", { type: "button", text: "Delete site", onclick: run(async () => {
+		const users = siteUsers(name);
+		if (users.length) throw new ApiError(409, [`sites.${name}: used by ${users.join(", ")}: give them another site first`]);
+		delete sitesOf()[name];
+		renderAll();
+	}) });
+	return h("div", { class: "card", "data-field": "sites." + name },
+		h("div", { class: "row" }, h("span", { text: "Name " }), nameIn, desc, del));
+}
+
+$("addSiteBtn").addEventListener("click", run(async () => {
+	const name = $("newSiteName").value.trim();
+	if (!siteNameRe.test(name) || name in sitesOf()) {
+		throw new ApiError(400, [`sites.${name || "new"}: name must be lower case letters, digits and dashes, and free`]);
+	}
+	sitesOf()[name] = { description: $("newSiteDescription").value.trim() };
+	$("newSiteName").value = "";
+	$("newSiteDescription").value = "";
+	renderAll();
+}));
+
+// --- targets -------------------------------------------------------------------------------------------------------
+
+function renderTargets() {
+	const body = $("targetsBody");
+	body.replaceChildren(...state.draft.targets.map((t, i) => targetRow(t, i)));
+	if (!state.draft.targets.length) body.append(h("tr", {}, h("td", { colspan: 6, class: "muted", text: "No target yet." })));
+	$("newTargetPlatform").replaceChildren(...platformNames().map((p) => h("option", { value: p, text: p })));
+}
+
+// targetRow is one target. Changing the platform moves the port and the profile with it when they were the old
+// platform's defaults.
+function targetRow(t, i) {
+	const nameIn = h("input", { type: "text", value: t.name, "aria-label": "name of target " + (i + 1) });
+	nameIn.addEventListener("change", run(async () => {
+		const to = nameIn.value.trim();
+		if (!hostNameRe.test(to) || state.draft.targets.some((x, j) => j !== i && x.name === to)) {
+			throw new ApiError(400, [`targets[${i}].name: ${to || "name is required"} must be a free lower case host name`]);
+		}
+		state.selected.delete(t.name);
+		t.name = to;
+		renderAll();
+	}));
+	const addr = h("input", { type: "text", value: t.address, "aria-label": "address of " + t.name });
+	addr.addEventListener("input", () => { t.address = addr.value.trim(); });
+	const port = h("input", { type: "text", value: t.port, "aria-label": "port of " + t.name, size: 6 });
+	port.addEventListener("input", () => { t.port = parseInt(port.value, 10) || 0; });
+	const result = h("span", { class: "muted" });
+	const test = h("button", { type: "button", text: "Test connection", onclick: run(async () => {
+		result.className = "muted";
+		result.textContent = "testing…";
+		const r = await api("POST", "/api/v1/targets/test", { address: t.address, port: t.port, platform: t.platform, credentials: t.credentials });
+		result.className = r.ok ? "test-result ok" : "test-result fail";
+		result.textContent = r.ok ? `ok: gNMI ${r.gnmiVersion || "?"}, ${r.models} models` : `failed: ${r.error}`;
+	}) });
+	const remove = h("button", { type: "button", text: "Remove", onclick: () => {
+		state.selected.delete(t.name);
+		state.draft.targets.splice(i, 1);
+		renderAll();
+	} });
+	return h("tr", { "data-field": "targets" },
+		h("td", {}, nameIn),
+		h("td", {}, addr),
+		h("td", {}, select("platform of " + t.name, platformNames().map((p) => [p, p]), t.platform, (v) => {
+			const old = platformOf(t.platform);
+			const cp = platformOf(v);
+			if (old && cp && t.port === old.port) t.port = cp.port;
+			t.platform = v;
+			if (!profilesFor(v).includes(t.profile)) {
+				const d = state.draft["platform-defaults"][v];
+				t.profile = d ? d.profile : "";
+			}
+			renderAll();
+		})),
+		h("td", {}, port),
+		h("td", {}, h("div", { class: "row" }, test, result)),
+		h("td", {}, remove));
+}
+
+$("addTargetBtn").addEventListener("click", run(async () => {
+	const name = $("newTargetName").value.trim();
+	const address = $("newTargetAddress").value.trim();
+	const platform = $("newTargetPlatform").value;
+	if (!hostNameRe.test(name) || state.draft.targets.some((t) => t.name === name)) {
+		throw new ApiError(400, [`targets[new].name: ${name || "name is required"} must be a free lower case host name`]);
+	}
+	if (!address) throw new ApiError(400, ["targets[new].address: required"]);
+	const d = state.draft["platform-defaults"][platform];
+	if (!d) throw new ApiError(400, [`platform-defaults.${platform}: no default profile and credential set for ${platform}`]);
+	state.draft.targets.push({ name, address, port: platformOf(platform).port, platform, profile: d.profile, credentials: d.credentials, site: "" });
+	$("newTargetName").value = "";
+	$("newTargetAddress").value = "";
+	renderAll();
+}));
+
+// --- matrix --------------------------------------------------------------------------------------------------------
+
+// matrixRows are the targets the filters show.
+function matrixRows() {
+	return state.draft.targets.filter((t) => (!state.matrixPlatform || t.platform === state.matrixPlatform)
+		&& (!state.matrixSite || (state.matrixSite === NONE ? !t.site : t.site === state.matrixSite)));
+}
+
+function renderMatrix() {
+	const platformOpts = [["", "all platforms"], ...platformNames().map((p) => [p, p])];
+	const siteOpts = [["", "all sites"], [NONE, "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
+	$("matrixPlatform").replaceChildren(...platformOpts.map(([v, t]) => h("option", { value: v, text: t, selected: v === state.matrixPlatform })));
+	$("matrixSite").replaceChildren(...siteOpts.map(([v, t]) => h("option", { value: v, text: t, selected: v === state.matrixSite })));
+	$("matrixPlatform").onchange = (e) => { state.matrixPlatform = e.target.value; renderMatrix(); };
+	$("matrixSite").onchange = (e) => { state.matrixSite = e.target.value; renderMatrix(); };
+
+	const rows = matrixRows();
+	const body = $("matrixBody");
+	body.replaceChildren(...rows.map((t) => matrixRow(t)));
+	if (!rows.length) body.append(h("tr", {}, h("td", { colspan: 6, class: "muted", text: "No target matches the filters." })));
+	const all = $("matrixAll");
+	all.checked = rows.length > 0 && rows.every((t) => state.selected.has(t.name));
+	all.onchange = () => {
+		for (const t of rows) {
+			if (all.checked) state.selected.add(t.name);
+			else state.selected.delete(t.name);
+		}
+		renderMatrix();
+	};
+	$("matrixCount").textContent = `${rows.length} shown, ${state.selected.size} selected`;
+	renderBulk();
+}
+
+function matrixRow(t) {
+	const box = h("input", { type: "checkbox", checked: state.selected.has(t.name), "aria-label": "select " + t.name });
+	box.addEventListener("change", () => {
+		if (box.checked) state.selected.add(t.name);
+		else state.selected.delete(t.name);
+		renderMatrix();
+	});
+	const profileOpts = profilesFor(t.platform).map((p) => [p, p]);
+	const siteOpts = [["", "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
+	return h("tr", {},
+		h("td", {}, box),
+		h("td", { text: t.name }),
+		h("td", { text: t.platform }),
+		h("td", {}, profileOpts.length ? select("profile of " + t.name, profileOpts, t.profile, (v) => { t.profile = v; }) : h("span", { class: "muted", text: "no profile for " + t.platform })),
+		h("td", {}, select("credential set of " + t.name, sets().map((s) => [s, s]), t.credentials, (v) => { t.credentials = v; })),
+		h("td", {}, select("site of " + t.name, siteOpts, t.site || "", (v) => { t.site = v; })));
+}
+
+// renderBulk fills the bulk choices: every profile (with its platform), every set, every site.
+function renderBulk() {
+	const profOpts = [[KEEP, "keep"], ...Object.keys(profiles()).sort().map((p) => [p, `${p} (${profiles()[p].platform})`])];
+	const setOpts = [[KEEP, "keep"], ...sets().map((s) => [s, s])];
+	const siteOpts = [[KEEP, "keep"], [NONE, "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
+	$("bulkProfile").replaceChildren(...profOpts.map(([v, t]) => h("option", { value: v, text: t })));
+	$("bulkCredentials").replaceChildren(...setOpts.map(([v, t]) => h("option", { value: v, text: t })));
+	$("bulkSite").replaceChildren(...siteOpts.map(([v, t]) => h("option", { value: v, text: t })));
+}
+
+$("bulkApplyBtn").addEventListener("click", run(async () => {
+	const pr = $("bulkProfile").value;
+	const cr = $("bulkCredentials").value;
+	const si = $("bulkSite").value;
+	if (!state.selected.size) throw new ApiError(400, ["matrix: no target selected"]);
+	let changed = 0;
+	let skipped = 0;
+	for (const t of state.draft.targets) {
+		if (!state.selected.has(t.name)) continue;
+		if (pr !== KEEP) {
+			if (profiles()[pr].platform !== t.platform) {
+				skipped++;
+				continue;
+			}
+			t.profile = pr;
+		}
+		if (cr !== KEEP) t.credentials = cr;
+		if (si !== KEEP) t.site = si === NONE ? "" : si;
+		changed++;
+	}
+	renderAll();
+	setStatus(`${changed} targets changed in the draft${skipped ? `, ${skipped} skipped (profile of another platform)` : ""}`);
+}));
+
+// --- platform defaults ---------------------------------------------------------------------------------------------
+
+function renderDefaults() {
+	const root = $("defaults");
+	root.replaceChildren(...platformNames().map((platform) => {
+		const d = state.draft["platform-defaults"][platform] || { profile: "", credentials: "" };
+		const profOpts = profilesFor(platform).map((p) => [p, p]);
+		const change = (field) => (v) => {
+			const cur = state.draft["platform-defaults"][platform] || { profile: "", credentials: "" };
+			cur[field] = v;
+			state.draft["platform-defaults"][platform] = cur;
+		};
+		return h("div", { class: "card", "data-field": "platform-defaults." + platform },
+			h("div", { class: "row" }, h("span", { text: platform + " " }),
+				h("span", { class: "muted", text: "profile " }),
+				profOpts.length ? select("default profile of " + platform, profOpts, d.profile, change("profile"))
+					: h("span", { class: "muted", text: "no profile for " + platform + " yet" }),
+				h("span", { class: "muted", text: "credential set " }),
+				select("default credential set of " + platform, sets().map((s) => [s, s]), d.credentials, change("credentials"))));
+	}));
+}
 
 // --- otel ----------------------------------------------------------------------------------------------------------
 
@@ -426,7 +770,7 @@ function renderHistory() {
 
 // --- wizard --------------------------------------------------------------------------------------------------------
 
-const wizardSteps = ["HEC endpoint and token", "Credentials for the profiles", "Review the changes", "Apply"];
+const wizardSteps = ["HEC endpoint and token", "Credentials of the platform defaults", "Review the changes", "Apply"];
 
 // wizardNeeded: the history has no entry from an admin apply, only the baseline the monitor writes at its start.
 function wizardNeeded() {
@@ -443,8 +787,8 @@ function renderWizard() {
 	if (step === 0) {
 		content = [textField("HEC endpoint", o, "hec-endpoint", "otel.hec-endpoint"), tokenRow()];
 	} else if (step === 1) {
-		const used = [...new Set(Object.values(state.draft.profiles).map((p) => p.credentials))].sort();
-		content = used.length ? used.map((n) => credentialCard(n)) : [h("p", { text: "No profile has a credential set." })];
+		const used = [...new Set(Object.values(state.draft["platform-defaults"]).map((d) => d.credentials))].sort();
+		content = used.length ? used.map((n) => credentialCard(n)) : [h("p", { text: "No platform default has a credential set." })];
 	} else if (step === 2) {
 		content = [h("pre", { text: state.diff || "No pending changes." })];
 	} else {

@@ -172,6 +172,11 @@
 		th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 
 		.status { color: var(--ok); margin-left: 8px; }
+		.test-result.ok { color: var(--ok); }
+		.test-result.fail { color: var(--error); }
+
+		.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+		.tabs button[aria-selected=true] { border-color: var(--accent); color: var(--accent); }
 
 		.auth-form {
 			display: flex;
@@ -223,14 +228,32 @@
 		<div id="main" hidden>
 			<div class="wizard" id="wizard" hidden></div>
 
-			<section>
-				<h2>Subscriptions</h2>
-				<p class="muted">Each profile runs the checked subscriptions with its credential set. The dashboards list the Splunk views that need a subscription.</p>
-				<div id="subscriptions"></div>
+			<nav class="tabs" role="tablist" aria-label="Settings" id="tabs">
+				<button type="button" role="tab" data-tab="profiles" aria-selected="true">Subscription profiles</button>
+				<button type="button" role="tab" data-tab="credentials" aria-selected="false">Credential sets</button>
+				<button type="button" role="tab" data-tab="sites" aria-selected="false">Sites</button>
+				<button type="button" role="tab" data-tab="targets" aria-selected="false">Targets</button>
+				<button type="button" role="tab" data-tab="matrix" aria-selected="false">Matrix</button>
+				<button type="button" role="tab" data-tab="defaults" aria-selected="false">Platform defaults</button>
+				<button type="button" role="tab" data-tab="otel" aria-selected="false">OpenTelemetry and Splunk</button>
+			</nav>
+
+			<section data-tab="profiles">
+				<h2>Subscription profiles</h2>
+				<p class="muted">A profile is a named set of the subscriptions of one platform. Targets and platform defaults use them. A profile in use cannot be deleted. The dashboards list the Splunk views that need a subscription.</p>
+				<div id="profiles"></div>
+				<div class="card">
+					<div class="row">
+						<input type="text" id="newProfileName" placeholder="new profile name" aria-label="new subscription profile name">
+						<select id="newProfilePlatform" aria-label="platform of the new profile"></select>
+						<button type="button" id="addProfileBtn">Add profile</button>
+					</div>
+					<div class="muted">A new profile starts with the catalog's default subscriptions of its platform.</div>
+				</div>
 			</section>
 
-			<section>
-				<h2>Credentials</h2>
+			<section data-tab="credentials" hidden>
+				<h2>Credential sets</h2>
 				<p class="muted">Write-only: the values are stored in the mdt-credentials Secret and are never shown again. Saving a value takes effect with the next Apply.</p>
 				<div id="credentials"></div>
 				<div class="card">
@@ -242,7 +265,72 @@
 				</div>
 			</section>
 
-			<section>
+			<section data-tab="sites" hidden>
+				<h2>Sites</h2>
+				<p class="muted">A site is the telemetry_site of its targets. A target without a site keeps the site of its hostname.</p>
+				<div id="sites"></div>
+				<div class="card">
+					<div class="row">
+						<input type="text" id="newSiteName" placeholder="site name" aria-label="new site name">
+						<input type="text" id="newSiteDescription" placeholder="description" aria-label="new site description">
+						<button type="button" id="addSiteBtn">Add site</button>
+					</div>
+				</div>
+			</section>
+
+			<section data-tab="targets" hidden>
+				<h2>Targets</h2>
+				<p class="muted">Devices to monitor. The port defaults to the platform's port. Test connection runs a gNMI Capabilities call with the target's credential set. Targets take effect with the next Apply and are registered in consul.</p>
+				<div class="table-wrapper">
+					<table>
+						<thead><tr><th>Name</th><th>Address</th><th>Platform</th><th>Port</th><th>Test connection</th><th></th></tr></thead>
+						<tbody id="targetsBody"></tbody>
+					</table>
+				</div>
+				<div class="card">
+					<div class="row">
+						<input type="text" id="newTargetName" placeholder="name (lower case)" aria-label="new target name">
+						<input type="text" id="newTargetAddress" placeholder="address" aria-label="new target address">
+						<select id="newTargetPlatform" aria-label="platform of the new target"></select>
+						<button type="button" id="addTargetBtn">Add target</button>
+					</div>
+					<div class="muted">A new target gets the platform default's subscription profile and credential set. Change them in the matrix.</div>
+				</div>
+			</section>
+
+			<section data-tab="matrix" hidden>
+				<h2>Matrix</h2>
+				<p class="muted">One row per target: its subscription profile (of its platform), credential set and site. Select rows and assign the bulk values below them.</p>
+				<div class="row">
+					<label>Platform <select id="matrixPlatform" aria-label="filter by platform"></select></label>
+					<label>Site <select id="matrixSite" aria-label="filter by site"></select></label>
+					<span class="muted" id="matrixCount"></span>
+				</div>
+				<div class="table-wrapper">
+					<table>
+						<thead><tr><th><input type="checkbox" id="matrixAll" aria-label="select all shown targets"></th><th>Name</th><th>Platform</th><th>Subscription profile</th><th>Credential set</th><th>Site</th></tr></thead>
+						<tbody id="matrixBody"></tbody>
+					</table>
+				</div>
+				<div class="card">
+					<div class="row">
+						<span>Selected rows:</span>
+						<label>Profile <select id="bulkProfile" aria-label="bulk profile"></select></label>
+						<label>Credential set <select id="bulkCredentials" aria-label="bulk credential set"></select></label>
+						<label>Site <select id="bulkSite" aria-label="bulk site"></select></label>
+						<button type="button" id="bulkApplyBtn">Assign to selected</button>
+					</div>
+					<div class="muted">A profile of another platform is skipped for that row. Empty choices keep the row's value.</div>
+				</div>
+			</section>
+
+			<section data-tab="defaults" hidden>
+				<h2>Platform defaults</h2>
+				<p class="muted">The subscription profile and credential set a new target of the platform gets.</p>
+				<div id="defaults"></div>
+			</section>
+
+			<section data-tab="otel" hidden>
 				<h2>OpenTelemetry and Splunk</h2>
 				<div id="otel"></div>
 			</section>

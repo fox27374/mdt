@@ -157,9 +157,9 @@ func scrapeRegexes(t *testing.T, b []byte) map[string]string {
 func TestDisabledSubscriptionIsGone(t *testing.T) {
 	s := settings.Default()
 	// xe_cdp_info is only in iosxe, and samples every 60s.
-	p := s.Profiles["iosxe"]
+	p := s.SubscriptionProfiles["iosxe-default"]
 	p.Subscriptions = without(p.Subscriptions, "xe_cdp_info")
-	s.Profiles["iosxe"] = p
+	s.SubscriptionProfiles["iosxe-default"] = p
 	files := renderDefault(t, s)
 
 	mdt := string(files["mdt-consul.yaml"])
@@ -184,6 +184,57 @@ func TestDisabledSubscriptionIsGone(t *testing.T) {
 	if !strings.Contains(rx["gnmic-60s"], "xe_cpu_stats") {
 		t.Errorf("60s job lost xe_cpu_stats: %v", rx)
 	}
+}
+
+// A custom subscription profile with a second credential set: one service per combination in use, the default
+// names kept, the custom one named by profile and set, and the subscriptions of the profile only.
+func TestCustomProfileAndCredentialSet(t *testing.T) {
+	s := settings.Default()
+	s.CredentialSets["LAB"] = "LAB"
+	s.Sites = map[string]settings.Site{"lab": {}}
+	s.SubscriptionProfiles["iosxe-cpu"] = settings.SubscriptionProfile{Platform: "iosxe", Subscriptions: []string{"xe_cpu_stats"}}
+	s.Targets = []settings.Target{{Name: "sw9", Address: "10.9.0.1", Port: 57400, Platform: "iosxe", Profile: "iosxe-cpu",
+		Credentials: "LAB", Site: "lab"}}
+	files := renderDefault(t, s)
+
+	consul := parse(t, files["mdt-consul.yaml"]).(map[string]any)["loader"].(map[string]any)
+	got := map[string]map[string]any{}
+	for _, svc := range consul["services"].([]any) {
+		m := svc.(map[string]any)
+		got[m["name"].(string)] = m["config"].(map[string]any)
+	}
+	if len(got) != 5 {
+		t.Fatalf("services %v, want the four defaults and gnmi-iosxe-cpu--lab", keys(got))
+	}
+	custom, ok := got["gnmi-iosxe-cpu--lab"]
+	if !ok {
+		t.Fatalf("no gnmi-iosxe-cpu--lab in %v", keys(got))
+	}
+	if custom["username"] != "${LAB_USERNAME}" || custom["password"] != "${LAB_PASSWORD}" {
+		t.Errorf("custom service credentials: %v", custom)
+	}
+	subs := custom["subscriptions"].([]any)
+	if len(subs) != 1 || subs[0] != "xe_cpu_stats" {
+		t.Errorf("custom service subscriptions: %v", subs)
+	}
+	if _, ok := got["gnmi-iosxe"]; !ok {
+		t.Error("default iosxe service gone")
+	}
+	if nx := got["gnmi-nxos"]; nx["skip-verify"] != true {
+		t.Errorf("nxos extra field lost: %v", nx)
+	}
+	if strings.Contains(string(files["mdt-consul.yaml"]), "xe_cdp_info") == false {
+		t.Error("xe_cdp_info is in the default profile and must stay")
+	}
+}
+
+func keys[V any](m map[string]V) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func without(list []string, x string) []string {

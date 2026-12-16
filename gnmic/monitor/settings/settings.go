@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 	_ "time/tzdata" // the PAN-OS timezone is checked on hosts without zoneinfo too
 
@@ -21,27 +22,51 @@ import (
 
 // Settings is the whole settings file.
 type Settings struct {
-	Site           string             `yaml:"site"`            // default site of a target without one
-	CredentialSets map[string]string  `yaml:"credential-sets"` // name -> env prefix: SWITCH means ${SWITCH_USERNAME}/${SWITCH_PASSWORD}
-	Profiles       map[string]Profile `yaml:"profiles"`        // by catalog profile name
-	Targets        []Target           `yaml:"targets"`         // manual targets (used from phase 4)
-	TargetSource   TargetSource       `yaml:"target-source"`
-	Otel           Otel               `yaml:"otel"`
+	Site                 string                         `yaml:"site"`            // default site of a target without one
+	CredentialSets       map[string]string              `yaml:"credential-sets"` // name -> env prefix: SWITCH means ${SWITCH_USERNAME}/${SWITCH_PASSWORD}
+	PlatformDefaults     map[string]PlatformDefault     `yaml:"platform-defaults"`
+	SubscriptionProfiles map[string]SubscriptionProfile `yaml:"subscription-profiles"`
+	Sites                map[string]Site                `yaml:"sites"`
+	Targets              []Target                       `yaml:"targets"`
+	TargetSource         TargetSource                   `yaml:"target-source"`
+	Otel                 Otel                           `yaml:"otel"`
+	// Profiles is the shape before the target model (2.8 and older): converted by Parse, never written.
+	Profiles map[string]Profile `yaml:"profiles,omitempty"`
 }
 
-// Profile is what a profile runs: its enabled subscriptions (a subset of the catalog's) and its credential set.
+// SubscriptionProfile is a named subset of one platform's catalog subscriptions.
+type SubscriptionProfile struct {
+	Platform      string   `yaml:"platform"`      // a catalog platform (profile) name
+	Subscriptions []string `yaml:"subscriptions"` // of that platform in the catalog
+}
+
+// PlatformDefault is the subscription profile and credential set a new target of the platform gets.
+type PlatformDefault struct {
+	Profile     string `yaml:"profile"`     // a key of SubscriptionProfiles
+	Credentials string `yaml:"credentials"` // a key of CredentialSets
+}
+
+// Site is a place a target belongs to: its telemetry_site.
+type Site struct {
+	Description string `yaml:"description,omitempty"`
+}
+
+// Profile is the shape before the target model: subscriptions and credential set per platform.
 type Profile struct {
 	Subscriptions []string `yaml:"subscriptions"`
-	Credentials   string   `yaml:"credentials"` // a key of CredentialSets
+	Credentials   string   `yaml:"credentials"`
 }
 
-// Target is a device to monitor with a profile. Site overrides the site of the name (used from phase 4).
+// Target is a device to monitor. Platform is a catalog platform, Profile a subscription profile of that platform,
+// Credentials a credential set and Site a key of Sites (empty: the site of the hostname). Port 0 is the platform's port.
 type Target struct {
-	Name    string `yaml:"name"`
-	Address string `yaml:"address"`
-	Port    int    `yaml:"port"`
-	Profile string `yaml:"profile"`
-	Site    string `yaml:"site,omitempty"`
+	Name        string `yaml:"name"`
+	Address     string `yaml:"address"`
+	Port        int    `yaml:"port"`
+	Platform    string `yaml:"platform"`
+	Profile     string `yaml:"profile"`
+	Credentials string `yaml:"credentials"`
+	Site        string `yaml:"site,omitempty"`
 }
 
 // TargetSource says where devices come from besides the manual targets (types only for now).
@@ -78,19 +103,24 @@ var (
 	setName   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 	envPrefix = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 	index     = regexp.MustCompile(`^[a-z0-9_]+$`)
+	profName  = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	hostName  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 )
 
 // Default is the configuration as deployed today: every catalog subscription marked default, both credential sets,
-// the three indexes, otel on with syslog and dial-out, Europe/Vienna.
+// the three indexes, otel on with syslog and dial-out, Europe/Vienna. Each platform gets its <platform>-default
+// subscription profile and is its own default credential set; there are no targets.
 func Default() Settings {
 	c, err := catalog.Load()
 	if err != nil {
 		panic("catalog: " + err.Error()) // embedded data; catalog_test covers it
 	}
 	s := Settings{
-		Site:           "default",
-		CredentialSets: map[string]string{"SWITCH": "SWITCH", "FW": "FW"},
-		Profiles:       map[string]Profile{},
+		Site:                 "default",
+		CredentialSets:       map[string]string{"SWITCH": "SWITCH", "FW": "FW"},
+		PlatformDefaults:     map[string]PlatformDefault{},
+		SubscriptionProfiles: map[string]SubscriptionProfile{},
+		Sites:                map[string]Site{},
 		Otel: Otel{
 			Enabled: true, Syslog: true, DialOut: true, PANTimezone: "Europe/Vienna",
 			Indexes: Indexes{Metrics: "cisco_metrics", Syslog: "cisco_syslog", PAN: "pan_logs"},
@@ -103,9 +133,67 @@ func Default() Settings {
 				subs = append(subs, n)
 			}
 		}
-		s.Profiles[p.Name] = Profile{Subscriptions: subs, Credentials: p.Credentials}
+		name := p.Name + "-default"
+		s.SubscriptionProfiles[name] = SubscriptionProfile{Platform: p.Name, Subscriptions: subs}
+		s.PlatformDefaults[p.Name] = PlatformDefault{Profile: name, Credentials: p.Credentials}
 	}
 	return s
+}
+
+// ServiceName is the consul service of a subscription profile with a credential set. The default profile of a
+// platform with the platform's default credential set keeps the name gnmi-<platform> (the targets.hcl registrations
+// use it); every other combination is gnmi-<profile>--<credentials, lower case>.
+func (s Settings) ServiceName(profile, credentials string) string {
+	platform := s.SubscriptionProfiles[profile].Platform
+	if profile == platform+"-default" && s.PlatformDefaults[platform].Credentials == credentials {
+		return "gnmi-" + platform
+	}
+	return "gnmi-" + profile + "--" + strings.ToLower(credentials)
+}
+
+// Service is one consul loader service: a subscription profile with a credential set, used by a target or by a
+// platform default.
+type Service struct {
+	Name, Profile, Credentials string
+}
+
+// Services returns the services the settings need, in catalog platform order, then by profile and credential set.
+func (s Settings) Services(c *catalog.Catalog) []Service {
+	seen := map[Service]bool{}
+	var out []Service
+	add := func(profile, credentials string) {
+		sv := Service{Name: s.ServiceName(profile, credentials), Profile: profile, Credentials: credentials}
+		if !seen[sv] {
+			seen[sv] = true
+			out = append(out, sv)
+		}
+	}
+	for _, d := range s.PlatformDefaults {
+		add(d.Profile, d.Credentials)
+	}
+	for _, t := range s.Targets {
+		add(t.Profile, t.Credentials)
+	}
+	order := func(profile string) int {
+		platform := s.SubscriptionProfiles[profile].Platform
+		for i, p := range c.Profiles {
+			if p.Name == platform {
+				return i
+			}
+		}
+		return len(c.Profiles)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if oa, ob := order(a.Profile), order(b.Profile); oa != ob {
+			return oa < ob
+		}
+		if a.Profile != b.Profile {
+			return a.Profile < b.Profile
+		}
+		return a.Credentials < b.Credentials
+	})
+	return out
 }
 
 // Validate checks the settings against the catalog. Every error names the field.
@@ -124,32 +212,55 @@ func (s Settings) Validate(c *catalog.Catalog) error {
 			bad("credential-sets.%s: %q must be an env prefix (upper case letters, digits, _)", name, s.CredentialSets[name])
 		}
 	}
-	if len(s.Profiles) == 0 {
-		bad("profiles: at least one profile is required")
+	for _, name := range sortedKeys(s.Sites) {
+		if !siteRe.MatchString(name) {
+			bad("sites.%s: name must be lower case letters, digits and dashes", name)
+		}
 	}
-	for _, name := range sortedKeys(s.Profiles) {
-		p := s.Profiles[name]
-		cp, ok := c.Profile(name)
+	if len(s.SubscriptionProfiles) == 0 {
+		bad("subscription-profiles: at least one subscription profile is required")
+	}
+	for _, name := range sortedKeys(s.SubscriptionProfiles) {
+		p := s.SubscriptionProfiles[name]
+		field := "subscription-profiles." + name
+		if !profName.MatchString(name) {
+			bad("%s: name must be lower case letters, digits, _ or -", field)
+		}
+		cp, ok := c.Profile(p.Platform)
 		if !ok {
-			bad("profiles.%s: not a profile in the catalog", name)
+			bad("%s.platform: %q is not a platform in the catalog", field, p.Platform)
 			continue
 		}
-		if _, ok := s.CredentialSets[p.Credentials]; !ok {
-			bad("profiles.%s.credentials: %q is not a credential set", name, p.Credentials)
-		}
 		if len(p.Subscriptions) == 0 {
-			bad("profiles.%s.subscriptions: at least one subscription is required", name)
+			bad("%s.subscriptions: at least one subscription is required", field)
 		}
 		seen := map[string]bool{}
 		for i, sub := range p.Subscriptions {
-			field := fmt.Sprintf("profiles.%s.subscriptions[%d]", name, i)
+			subField := fmt.Sprintf("%s.subscriptions[%d]", field, i)
 			if seen[sub] {
-				bad("%s: %q is listed twice", field, sub)
+				bad("%s: %q is listed twice", subField, sub)
 			}
 			seen[sub] = true
 			if !slices.Contains(cp.Subscriptions, sub) {
-				bad("%s: %q is not a subscription of the catalog profile %s", field, sub, name)
+				bad("%s: %q is not a subscription of platform %s", subField, sub, p.Platform)
 			}
+		}
+	}
+	for _, platform := range sortedKeys(s.PlatformDefaults) {
+		d := s.PlatformDefaults[platform]
+		field := "platform-defaults." + platform
+		if _, ok := c.Profile(platform); !ok {
+			bad("%s: %q is not a platform in the catalog", field, platform)
+		}
+		sp, ok := s.SubscriptionProfiles[d.Profile]
+		switch {
+		case !ok:
+			bad("%s.profile: %q is not a subscription profile", field, d.Profile)
+		case sp.Platform != platform:
+			bad("%s.profile: %q is a profile of platform %s, not %s", field, d.Profile, sp.Platform, platform)
+		}
+		if _, ok := s.CredentialSets[d.Credentials]; !ok {
+			bad("%s.credentials: %q is not a credential set", field, d.Credentials)
 		}
 	}
 	names := map[string]bool{}
@@ -158,6 +269,8 @@ func (s Settings) Validate(c *catalog.Catalog) error {
 		switch {
 		case t.Name == "":
 			bad("%s.name: required", field)
+		case !hostName.MatchString(t.Name):
+			bad("%s.name: %q must be lower case letters, digits, dots, _ or - (a hostname)", field, t.Name)
 		case names[t.Name]:
 			bad("%s.name: %q is listed twice", field, t.Name)
 		}
@@ -168,11 +281,23 @@ func (s Settings) Validate(c *catalog.Catalog) error {
 		if t.Port < 1 || t.Port > 65535 {
 			bad("%s.port: %d must be 1 to 65535", field, t.Port)
 		}
-		if _, ok := s.Profiles[t.Profile]; !ok {
-			bad("%s.profile: %q is not a configured profile", field, t.Profile)
+		if _, ok := c.Profile(t.Platform); !ok {
+			bad("%s.platform: %q is not a platform in the catalog", field, t.Platform)
 		}
-		if t.Site != "" && !siteRe.MatchString(t.Site) {
-			bad("%s.site: %q must be lower case letters, digits and dashes", field, t.Site)
+		sp, ok := s.SubscriptionProfiles[t.Profile]
+		switch {
+		case !ok:
+			bad("%s.profile: %q is not a subscription profile", field, t.Profile)
+		case ok && sp.Platform != t.Platform:
+			bad("%s.profile: %q is a profile of platform %s, not %s", field, t.Profile, sp.Platform, t.Platform)
+		}
+		if _, ok := s.CredentialSets[t.Credentials]; !ok {
+			bad("%s.credentials: %q is not a credential set", field, t.Credentials)
+		}
+		if t.Site != "" {
+			if _, ok := s.Sites[t.Site]; !ok {
+				bad("%s.site: %q is not a site", field, t.Site)
+			}
 		}
 	}
 	if s.TargetSource.NetBox.Enabled {
@@ -211,13 +336,51 @@ func Load(path string) (Settings, error) {
 	return s, nil
 }
 
-// Parse reads settings from YAML or JSON (JSON is YAML). Unknown fields are an error.
+// Parse reads settings from YAML or JSON (JSON is YAML). Unknown fields are an error. The shape before the target
+// model is converted: each platform's subscriptions become its <platform>-default profile, and its credential set
+// the platform default. A target without a port gets the platform's port.
 func Parse(b []byte) (Settings, error) {
 	var s Settings
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
-	err := dec.Decode(&s)
-	return s, err
+	if err := dec.Decode(&s); err != nil {
+		return s, err
+	}
+	if s.Profiles != nil {
+		if len(s.SubscriptionProfiles) > 0 || len(s.PlatformDefaults) > 0 {
+			return s, errors.New("profiles: the old shape cannot be mixed with subscription-profiles or platform-defaults")
+		}
+		s = convert(s)
+	}
+	c, err := catalog.Load()
+	if err != nil {
+		return s, err
+	}
+	for i := range s.Targets {
+		if p, ok := c.Profile(s.Targets[i].Platform); ok && s.Targets[i].Port == 0 {
+			s.Targets[i].Port = p.Port
+		}
+	}
+	return s, nil
+}
+
+// convert turns the shape before the target model into the current one. A target's profile names its platform then.
+func convert(s Settings) Settings {
+	s.SubscriptionProfiles = map[string]SubscriptionProfile{}
+	s.PlatformDefaults = map[string]PlatformDefault{}
+	for platform, p := range s.Profiles {
+		name := platform + "-default"
+		s.SubscriptionProfiles[name] = SubscriptionProfile{Platform: platform, Subscriptions: p.Subscriptions}
+		s.PlatformDefaults[platform] = PlatformDefault{Profile: name, Credentials: p.Credentials}
+	}
+	for i := range s.Targets {
+		platform := s.Targets[i].Profile
+		s.Targets[i].Platform = platform
+		s.Targets[i].Profile = platform + "-default"
+		s.Targets[i].Credentials = s.Profiles[platform].Credentials
+	}
+	s.Profiles = nil
+	return s
 }
 
 // Save writes the settings file. It holds no secrets, so the mode is the usual 0644.

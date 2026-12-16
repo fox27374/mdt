@@ -21,6 +21,7 @@ const (
 	credentialsSecret = "mdt-credentials" // gnmic: <PREFIX>_USERNAME and <PREFIX>_PASSWORD per credential set
 	otelSecret        = "mdt-otel"        // otel-collector: SPLUNK_HEC_TOKEN
 	otelTokenKey      = "SPLUNK_HEC_TOKEN"
+	gnmicEnvSecret    = "gnmic-env"         // the user's env Secret: the fallback for a test connection (read only)
 	stateMap          = "mdt-secrets-state" // pending changes and secret versions: never values
 	pendingKey        = "pending"           // JSON object: change key -> text for the diff and the history
 	maxUserLen        = 256
@@ -32,8 +33,10 @@ var (
 	ErrInvalid = errors.New("invalid input")
 	// ErrUnknownSet is returned for a credential set that is in neither the draft nor the applied settings (404).
 	ErrUnknownSet = errors.New("no such credential set in the draft or the applied settings")
+	// ErrNoCredentials is returned by TestCredentials when neither Secret holds the set's username and password (409).
+	ErrNoCredentials = errors.New("credential set has no username and password stored: write them first")
 	// ErrSetInUse is returned when a profile still uses the credential set (409).
-	ErrSetInUse = errors.New("credential set is used by a profile: give the profile another set in the draft first")
+	ErrSetInUse = errors.New("credential set is used by a platform default or a target: give them another set in the draft first")
 )
 
 var prefixRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
@@ -83,8 +86,13 @@ func (m *Manager) DeleteCredentials(ctx context.Context, name, who string) error
 	if _, ok := s.CredentialSets[name]; !ok {
 		return ErrUnknownSet
 	}
-	for _, p := range s.Profiles {
-		if p.Credentials == name {
+	for _, d := range s.PlatformDefaults {
+		if d.Credentials == name {
+			return ErrSetInUse
+		}
+	}
+	for _, t := range s.Targets {
+		if t.Credentials == name {
 			return ErrSetInUse
 		}
 	}
@@ -118,6 +126,28 @@ func (m *Manager) SetOtelToken(ctx context.Context, token, who string) error {
 		return err
 	}
 	return m.markChanged(ctx, "otel", "otel", "otel: HEC token changed by "+who)
+}
+
+// TestCredentials returns the username and password of credential set name for a test connection: the values in
+// mdt-credentials, else the ones in gnmic-env (the Secret of the setup before the manager), under the set's prefix.
+func (m *Manager) TestCredentials(ctx context.Context, name string) (string, string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	prefix, err := m.prefixLocked(ctx, name)
+	if err != nil {
+		return "", "", err
+	}
+	for _, secret := range []string{credentialsSecret, gnmicEnvSecret} {
+		data, err := m.secretData(ctx, secret)
+		if err != nil {
+			return "", "", err
+		}
+		user, pass := string(data[prefix+"_USERNAME"]), string(data[prefix+"_PASSWORD"])
+		if user != "" && pass != "" {
+			return user, pass, nil
+		}
+	}
+	return "", "", ErrNoCredentials
 }
 
 // CredentialStatuses lists the credential sets of the draft (or the applied settings) and whether each has both values.

@@ -14,6 +14,7 @@ import (
 
 	"gnmic-monitor/apply"
 	"gnmic-monitor/catalog"
+	"gnmic-monitor/consulsync"
 	"gnmic-monitor/kube"
 )
 
@@ -183,8 +184,15 @@ func main() {
 	defer stop()
 
 	// Start collectors in goroutines
+	var syncer *consulsync.Syncer
 	if mgr != nil {
 		go runManager(ctx, st, mgr, 60*time.Second)
+		// Targets of the applied settings are registered in consul every 60 s and after each apply.
+		syncer = consulsync.New(env("CONSUL_ADDR", "http://consul:8500"), mgr.Current,
+			func(ok bool, detail string) {
+				st.SetComponent(Component{Name: "targets", OK: ok, Detail: detail})
+			})
+		go syncer.Run(ctx, 60*time.Second)
 	}
 	go RunAPI(ctx, st, collectors, poll)
 	go RunConfig(ctx, st, mdtConfig, 60*time.Second)
@@ -220,7 +228,7 @@ func main() {
 		w.Write([]byte("ok"))
 	})
 	if mgr != nil {
-		registerManagerAPI(mux, mgr)
+		registerManagerAPI(mux, mgr, syncer.Kick)
 	}
 
 	// Start HTTP server

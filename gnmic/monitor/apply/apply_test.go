@@ -129,12 +129,12 @@ func newTestManager(t *testing.T) (*Manager, *fakeCluster) {
 func drop(t *testing.T) settings.Settings {
 	t.Helper()
 	s := settings.Default()
-	p := s.Profiles["iosxe"]
+	p := s.SubscriptionProfiles["iosxe-default"]
 	if len(p.Subscriptions) < 2 {
-		t.Fatal("profile iosxe has fewer than two subscriptions in the defaults")
+		t.Fatal("profile iosxe-default has fewer than two subscriptions in the defaults")
 	}
 	p.Subscriptions = p.Subscriptions[:len(p.Subscriptions)-1]
-	s.Profiles["iosxe"] = p
+	s.SubscriptionProfiles["iosxe-default"] = p
 	return s
 }
 
@@ -369,7 +369,7 @@ func TestSettingsOnlyChangeAddsHistory(t *testing.T) {
 	m, f := newTestManager(t)
 	// A target changes the settings but no rendered file (phase 4 targets come from consul).
 	s := settings.Default()
-	s.Targets = []settings.Target{{Name: "sw1", Address: "10.0.0.1", Port: 57400, Profile: "iosxe"}}
+	s.Targets = []settings.Target{{Name: "sw1", Address: "10.0.0.1", Port: 57400, Platform: "iosxe", Profile: "iosxe-default", Credentials: "SWITCH"}}
 	if err := m.SetDraft(s); err != nil {
 		t.Fatal(err)
 	}

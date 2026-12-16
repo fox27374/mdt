@@ -114,7 +114,7 @@ func newAPIMust(t *testing.T, withToken, mustChange bool) (*http.ServeMux, *memC
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	registerManagerAPI(mux, m)
+	registerManagerAPI(mux, m, nil)
 	return mux, c
 }
 
@@ -285,7 +285,7 @@ func TestWritesReturnReasonBeforeInit(t *testing.T) {
 	mux := http.NewServeMux()
 	registerManagerAPI(mux, apply.New(&memCluster{secrets: map[string]*kube.Secret{
 		"mdt-admin": {Data: map[string][]byte{"token": []byte("s3cret")}},
-	}}, cat))
+	}}, cat), nil)
 	rec := do(t, mux, "PUT", "/api/v1/draft", "site: x\n", "s3cret")
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "not initialized") {
 		t.Errorf("PUT draft before Init: %d %s, want 503 with the reason", rec.Code, rec.Body)
