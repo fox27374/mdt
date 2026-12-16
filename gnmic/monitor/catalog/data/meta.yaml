@@ -1,0 +1,148 @@
+# Catalog metadata per subscription in mdt.yaml. Profiles come from consul-groups.yaml (copy here); the sample
+# interval comes from the subscription's own definition. dashboards: Splunk views (splunk/mdt_infra_monitoring)
+# that query its metrics directly; subscriptions only used by macros.conf list none.
+# Every subscription in mdt.yaml needs an entry here and the other way round (catalog_test checks it).
+xe_if_stats:
+  description: IOS-XE interface octets and errors
+  dashboards: []
+  default: true
+xe_cpu_stats:
+  description: IOS-XE CPU utilisation
+  dashboards: [network_overview.xml, wireless_overview.xml]
+  default: true
+xe_mem_stats:
+  description: IOS-XE memory pools
+  dashboards: [network_overview.xml, wireless_overview.xml]
+  default: true
+xe_poe_stats:
+  description: IOS-XE PoE budget and per-port power
+  dashboards: [switch_details.xml]
+  default: true
+xe_if_info:
+  description: IOS-XE interface admin and oper state, speed
+  dashboards: [switch_details.xml]
+  default: true
+xe_xcvr:
+  description: IOS-XE transceiver optical power
+  dashboards: []
+  default: true
+xe_cdp_info:
+  description: IOS-XE CDP neighbours
+  dashboards: []
+  default: true
+xe_mac_info:
+  description: IOS-XE MAC address table (learned addresses, port)
+  dashboards: [client_details.xml, client_search.xml]
+  default: true
+xe_arp_info:
+  description: IOS-XE ARP table
+  dashboards: [client_details.xml, client_search.xml]
+  default: true
+xe_inventory:
+  description: IOS-XE hardware inventory (chassis part numbers), hourly
+  dashboards: []
+  default: true
+xe_lag_info:
+  description: IOS-XE port-channel members, mode, VLANs
+  dashboards: []
+  default: true
+nx_if_stats:
+  description: NX-OS interface octets and errors
+  dashboards: []
+  default: true
+nx_if_errors:
+  description: NX-OS interface error counters
+  dashboards: []
+  default: true
+nx_cpu_stats:
+  description: NX-OS CPU idle
+  dashboards: []
+  default: true
+nx_mem_stats:
+  description: NX-OS memory usage
+  dashboards: []
+  default: true
+nx_if_info:
+  description: NX-OS interface admin and oper state, speed
+  dashboards: [switch_details.xml]
+  default: true
+nx_xcvr:
+  description: NX-OS transceiver vendor and part numbers
+  dashboards: []
+  default: true
+nx_lag_info:
+  description: NX-OS port-channel mode
+  dashboards: []
+  default: true
+nx_cdp_info:
+  description: NX-OS CDP neighbours
+  dashboards: []
+  default: true
+nx_lldp_info:
+  description: NX-OS LLDP neighbours
+  dashboards: []
+  default: true
+nx_mac_info:
+  description: NX-OS MAC address table
+  dashboards: [client_details.xml, client_search.xml]
+  default: true
+nx_arp_info:
+  description: NX-OS ARP adjacencies
+  dashboards: []
+  default: true
+wl_client_stats:
+  description: wireless client traffic and retries
+  dashboards: [client_details.xml, client_search.xml, wireless_overview.xml]
+  default: true
+wl_ap_stats:
+  description: access point client counts per SSID
+  dashboards: [network_overview.xml, wireless_overview.xml]
+  default: true
+wl_info:
+  description: access point names and MAC addresses
+  dashboards: [client_details.xml, client_search.xml, network_overview.xml, wireless_overview.xml]
+  default: true
+wl_radio_info:
+  description: access point radio oper state
+  dashboards: [wireless_overview.xml]
+  default: true
+wl_client_roam:
+  description: wireless client roam history
+  dashboards: [client_details.xml]
+  default: true
+panos_if_stats:
+  description: PAN-OS interface octets and errors
+  dashboards: [firewall_details.xml]
+  default: true
+panos_if_info:
+  description: PAN-OS negotiated port speed
+  dashboards: [firewall_details.xml]
+  default: true
+panos_xml_session:
+  description: PAN-OS session count (show session info)
+  dashboards: [firewall_details.xml]
+  default: true
+panos_xml_dp:
+  description: PAN-OS data plane resource monitor
+  dashboards: [firewall_details.xml]
+  default: true
+panos_xml_ha:
+  description: PAN-OS high availability state
+  dashboards: [firewall_details.xml]
+  default: true
+panos_xml_counters:
+  description: PAN-OS global counters
+  dashboards: [firewall_details.xml]
+  default: true
+panos_xml_env:
+  description: PAN-OS environmentals (fans, temperatures, power)
+  dashboards: [firewall_details.xml]
+  default: true
+panos_xml_system:
+  description: PAN-OS system info, hourly
+  dashboards: [firewall_details.xml]
+  default: true
+panos_xml_license:
+  description: PAN-OS license info, hourly
+  dashboards: [firewall_details.xml]
+  default: true
