@@ -57,7 +57,7 @@ The `monitor` app grows into the **mdt manager**. The read-only status view stay
 - **otel in the GUI**: HEC endpoint, token, skip-verify, indexes, syslog and dial-out on/off, `PAN_TIMEZONE`, and a
   download of `otel-addon.yaml` for an existing collector. The otel processors stay fixed.
 - **Security**: one local admin; the status view needs no login. A random first password (k8s Secret `mdt-admin`,
-  podman file), shown once in the log, changed at first login. A self-signed certificate, replaceable in the GUI or
+  podman file), stored under key `initial-password` until the first change, changed at first login. A self-signed certificate, replaceable in the GUI or
   by a Secret.
 - **Access on Kubernetes**: the manager Service stays ClusterIP. To reach it from outside, an optional kustomize
   component adds a Gateway API `HTTPRoute` that attaches to an existing `Gateway` (its name and namespace are set in

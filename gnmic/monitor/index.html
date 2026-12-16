@@ -747,9 +747,11 @@
 		</form>
 
 		<form id="passwordForm" class="auth-form" hidden>
-			<p>Set a new admin password (at least 12 characters) before you continue.</p>
-			<label>Current password <input type="password" name="old" autocomplete="current-password" required></label>
+			<h2>Set a new admin password</h2>
+			<p>At least 12 characters. Needed before you continue.</p>
+			<label>Current password (the first password) <input type="password" name="old" autocomplete="current-password" required></label>
 			<label>New password <input type="password" name="new" autocomplete="new-password" minlength="12" required></label>
+			<label>Repeat new password <input type="password" name="repeat" autocomplete="new-password" minlength="12" required></label>
 			<button type="submit">Change password</button>
 			<span class="auth-error" id="passwordError"></span>
 		</form>
@@ -1841,6 +1843,10 @@
 			const form = event.target;
 			const errorEl = document.getElementById("passwordError");
 			errorEl.textContent = "";
+			if (form.new.value !== form.repeat.value) {
+				errorEl.textContent = "The new passwords do not match";
+				return;
+			}
 			const response = await fetch("/api/v1/password", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -1848,6 +1854,7 @@
 			});
 			form.old.value = "";
 			form.new.value = "";
+			form.repeat.value = "";
 			if (!response.ok) {
 				errorEl.textContent = await formError(response);
 				return;
