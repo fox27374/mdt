@@ -15,6 +15,7 @@ import (
 
 	"gnmic-monitor/apply"
 	"gnmic-monitor/catalog"
+	"gnmic-monitor/gnmiprobe"
 	"gnmic-monitor/render"
 	"gnmic-monitor/settings"
 
@@ -36,12 +37,17 @@ type authedHandler func(w http.ResponseWriter, r *http.Request, who string)
 
 // registerManagerAPI adds the manager's /api/v1 routes (MANAGER=k8s). Reads and writes need a login: a session from
 // POST /api/v1/login, or the "Authorization: Bearer <token>" of the mdt-admin Secret. The login, logout and password
-// routes take a session only.
-func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
+// routes take a session only. kick (may be nil) is called after each apply and rollback: the consul sync runs then.
+func registerManagerAPI(mux *http.ServeMux, m *apply.Manager, kick func()) {
 	sess := newSessions()
 	auth := func(h authedHandler) http.HandlerFunc { return authenticate(m, sess, h) }
 	read := func(h http.HandlerFunc) http.HandlerFunc {
 		return auth(func(w http.ResponseWriter, r *http.Request, _ string) { h(w, r) })
+	}
+	afterApply := func() {
+		if kick != nil {
+			kick()
+		}
 	}
 	mux.HandleFunc("POST /api/v1/login", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -155,6 +161,7 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 		case err != nil:
 			apiError(w, http.StatusInternalServerError, err)
 		default:
+			afterApply()
 			writeJSON(w, http.StatusOK, e)
 		}
 	}))
@@ -182,6 +189,7 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 		case err != nil:
 			apiError(w, http.StatusInternalServerError, err)
 		default:
+			afterApply()
 			writeJSON(w, http.StatusOK, e)
 		}
 	}))
@@ -217,6 +225,37 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}))
+	// Test connection: gNMI Capabilities with the credential set's values. The answer is 200 with ok false for a device
+	// failure; 400 for the input, 404 for an unknown set, 409 when the set has no values stored.
+	mux.HandleFunc("POST /api/v1/targets/test", auth(func(w http.ResponseWriter, r *http.Request, _ string) {
+		var in struct {
+			Address     string `json:"address"`
+			Port        int    `json:"port"`
+			Platform    string `json:"platform"`
+			Credentials string `json:"credentials"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if in.Address == "" {
+			apiError(w, http.StatusBadRequest, errors.New("address: required"))
+			return
+		}
+		port := in.Port
+		if p, ok := m.Catalog().Profile(in.Platform); port == 0 && ok {
+			port = p.Port
+		}
+		if port < 1 || port > 65535 {
+			apiError(w, http.StatusBadRequest, fmt.Errorf("port: %d must be 1 to 65535 (or a platform, for its port)", in.Port))
+			return
+		}
+		user, pass, err := m.TestCredentials(r.Context(), in.Credentials)
+		if err != nil {
+			secretError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, gnmiprobe.Capabilities(r.Context(), in.Address, port, user, pass))
 	}))
 	mux.HandleFunc("GET /api/v1/otel/token", read(func(w http.ResponseWriter, r *http.Request) {
 		set, err := m.OtelTokenSet(r.Context())
@@ -269,7 +308,7 @@ func secretError(w http.ResponseWriter, err error) {
 		apiError(w, http.StatusBadRequest, err)
 	case errors.Is(err, apply.ErrUnknownSet):
 		apiError(w, http.StatusNotFound, err)
-	case errors.Is(err, apply.ErrSetInUse):
+	case errors.Is(err, apply.ErrSetInUse), errors.Is(err, apply.ErrNoCredentials):
 		apiError(w, http.StatusConflict, err)
 	default:
 		apiError(w, http.StatusInternalServerError, err)

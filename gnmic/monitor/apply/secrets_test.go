@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"gnmic-monitor/kube"
 	"gnmic-monitor/settings"
 )
 
@@ -139,4 +140,27 @@ func TestOtelTokenRestartsOnlyOtelCollector(t *testing.T) {
 		t.Error("token not stored under SPLUNK_HEC_TOKEN")
 	}
 	noValues(t, f, m)
+}
+
+func TestTestCredentialsOrder(t *testing.T) {
+	ctx := context.Background()
+	m, f := newTestManager(t)
+	if _, _, err := m.TestCredentials(ctx, "SWITCH"); !errors.Is(err, ErrNoCredentials) {
+		t.Fatalf("nothing stored: %v, want ErrNoCredentials", err)
+	}
+	if _, _, err := m.TestCredentials(ctx, "NOPE"); !errors.Is(err, ErrUnknownSet) {
+		t.Fatalf("unknown set: %v, want ErrUnknownSet", err)
+	}
+	// Only gnmic-env has the set: its values are used.
+	f.secrets[gnmicEnvSecret] = &kube.Secret{Data: map[string][]byte{"SWITCH_USERNAME": []byte("env-user"), "SWITCH_PASSWORD": []byte("env-pass")}}
+	if u, p, err := m.TestCredentials(ctx, "SWITCH"); err != nil || u != "env-user" || p != "env-pass" {
+		t.Fatalf("gnmic-env fallback: %q %q %v", u, p, err)
+	}
+	// mdt-credentials wins when it has both values.
+	if err := m.SetCredentials(ctx, "SWITCH", "mdt-user", "mdt-pass", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if u, p, err := m.TestCredentials(ctx, "SWITCH"); err != nil || u != "mdt-user" || p != "mdt-pass" {
+		t.Fatalf("mdt-credentials: %q %q %v", u, p, err)
+	}
 }

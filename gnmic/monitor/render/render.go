@@ -36,8 +36,8 @@ func Render(s settings.Settings, c *catalog.Catalog) (map[string][]byte, error) 
 		return nil, err
 	}
 	enabled := map[string]bool{}
-	for _, p := range s.Profiles {
-		for _, n := range p.Subscriptions {
+	for _, sv := range s.Services(c) {
+		for _, n := range s.SubscriptionProfiles[sv.Profile].Subscriptions {
 			enabled[n] = true
 		}
 	}
@@ -64,20 +64,21 @@ func Render(s settings.Settings, c *catalog.Catalog) (map[string][]byte, error) 
 	return files, nil
 }
 
-// gnmicConfig is mdt.yaml with the consul loader: the profiles in settings as services, and only the enabled
-// subscriptions in the file.
+// gnmicConfig is mdt.yaml with the consul loader: one service per subscription profile and credential set in use
+// (see settings.Services), and only the enabled subscriptions in the file.
 func gnmicConfig(s settings.Settings, c *catalog.Catalog, enabled map[string]bool) (string, error) {
 	var b strings.Builder
 	b.WriteString(c.Head)
 	b.WriteString(consulComment)
 	b.WriteString("loader:\n  type: consul\n  address: consul:8500\n  services:\n")
-	for _, p := range c.Profiles {
-		ps, ok := s.Profiles[p.Name]
+	for _, sv := range s.Services(c) {
+		sp := s.SubscriptionProfiles[sv.Profile]
+		p, ok := c.Profile(sp.Platform)
 		if !ok {
-			continue
+			return "", fmt.Errorf("render: profile %s: platform %s is not in the catalog", sv.Profile, sp.Platform)
 		}
-		prefix := s.CredentialSets[ps.Credentials]
-		fmt.Fprintf(&b, "    - name: \"gnmi-%s\"\n      config:\n", p.Name)
+		prefix := s.CredentialSets[sv.Credentials]
+		fmt.Fprintf(&b, "    - name: \"%s\"\n      config:\n", sv.Name)
 		fmt.Fprintf(&b, "        username: \"${%s_USERNAME}\"\n        password: \"${%s_PASSWORD}\"\n", prefix, prefix)
 		keys := make([]string, 0, len(p.Extra))
 		for k := range p.Extra {
@@ -93,7 +94,7 @@ func gnmicConfig(s settings.Settings, c *catalog.Catalog, enabled map[string]boo
 		}
 		b.WriteString("        subscriptions:\n")
 		for _, n := range p.Subscriptions {
-			if slices.Contains(ps.Subscriptions, n) {
+			if slices.Contains(sp.Subscriptions, n) {
 				fmt.Fprintf(&b, "          - %q\n", n)
 			}
 		}

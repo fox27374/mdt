@@ -102,7 +102,7 @@ func TestDraftJSONSubscriptionToggle(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 		t.Fatalf("draft is not JSON: %v", err)
 	}
-	iosxe := doc["profiles"].(map[string]any)["iosxe"].(map[string]any)
+	iosxe := doc["subscription-profiles"].(map[string]any)["iosxe-default"].(map[string]any)
 	subs := iosxe["subscriptions"].([]any)
 	removed := subs[len(subs)-1].(string)
 	iosxe["subscriptions"] = subs[:len(subs)-1]
@@ -118,7 +118,7 @@ func TestDraftJSONSubscriptionToggle(t *testing.T) {
 	iosxe["subscriptions"] = []any{}
 	b, _ = json.Marshal(doc)
 	rec = do(t, mux, "PUT", "/api/v1/draft", string(b), "s3cret")
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "profiles.iosxe.subscriptions") {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "subscription-profiles.iosxe-default.subscriptions") {
 		t.Errorf("no subscriptions: %d %s, want 400 naming the field", rec.Code, rec.Body)
 	}
 	iosxe["subscriptions"] = []any{"no_such_subscription"}
