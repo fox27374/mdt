@@ -187,7 +187,7 @@ func TestDiffAndApplyRestartsOnlyChanged(t *testing.T) {
 	if !slices.Equal(f.patches, []string{"gnmic"}) {
 		t.Errorf("restarts = %v, want [gnmic]", f.patches)
 	}
-	if e.ID != 1 || e.Who != "test" || e.Summary != "draft: changed mdt-consul.yaml" {
+	if e.ID != 1 || e.Who != "test" || e.Summary != "draft: changed settings, mdt-consul.yaml" {
 		t.Errorf("entry = %+v", e)
 	}
 	if _, err := m.Apply(ctx, "test"); !errors.Is(err, ErrNoDraft) {
@@ -344,5 +344,63 @@ func TestApplyRetryAfterFailedPatch(t *testing.T) {
 	}
 	if len(f.patches) != 0 {
 		t.Errorf("unchanged apply patched %v", f.patches)
+	}
+}
+
+func TestSettingsOnlyChangeAddsHistory(t *testing.T) {
+	ctx := context.Background()
+	m, f := newTestManager(t)
+	// A target changes the settings but no rendered file (phase 4 targets come from consul).
+	s := settings.Default()
+	s.Targets = []settings.Target{{Name: "sw1", Address: "10.0.0.1", Port: 57400, Profile: "iosxe"}}
+	if err := m.SetDraft(s); err != nil {
+		t.Fatal(err)
+	}
+	e, err := m.Apply(ctx, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != 1 || e.Summary != "draft: changed settings" {
+		t.Errorf("entry = %d %q, want id 1 with summary for settings only", e.ID, e.Summary)
+	}
+	if len(f.patches) != 0 {
+		t.Errorf("settings-only apply patched %v", f.patches)
+	}
+	if hist, _ := m.History(ctx); len(hist) != 1 {
+		t.Errorf("history has %d entries, want 1", len(hist))
+	}
+
+	// The same settings again change nothing: no entry.
+	if err := m.SetDraft(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Apply(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if hist, _ := m.History(ctx); len(hist) != 1 {
+		t.Errorf("no-op apply added history: %d entries", len(hist))
+	}
+}
+
+func TestStatusReportsInitResult(t *testing.T) {
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeCluster()
+	delete(f.deployments, "gnmic") // the reconcile fails: the gnmic Deployment is missing
+	m := New(f, cat)
+	if !errors.Is(m.Status(), ErrNotInitialized) {
+		t.Errorf("status before Init = %v", m.Status())
+	}
+	if err := m.Init(context.Background()); err == nil || !strings.Contains(err.Error(), "gnmic") {
+		t.Fatalf("Init = %v, want an error naming gnmic", err)
+	}
+	if m.Status() == nil {
+		t.Error("status after failed Init is nil")
+	}
+	f.deployments["gnmic"] = &kube.Deployment{}
+	if err := m.Init(context.Background()); err != nil || m.Status() != nil {
+		t.Errorf("retry Init = %v, status %v; want success", err, m.Status())
 	}
 }

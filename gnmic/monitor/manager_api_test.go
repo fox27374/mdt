@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"gnmic-monitor/apply"
 	"gnmic-monitor/catalog"
@@ -15,6 +17,7 @@ import (
 
 // memCluster is an in-memory apply.Cluster for the API tests.
 type memCluster struct {
+	mu          sync.Mutex // the retry test adds a Deployment while runManager reads them
 	cms         map[string]*kube.ConfigMap
 	secrets     map[string]*kube.Secret
 	deployments map[string]*kube.Deployment
@@ -45,6 +48,8 @@ func (c *memCluster) GetSecret(_ context.Context, name string) (*kube.Secret, er
 }
 
 func (c *memCluster) GetDeployment(_ context.Context, name string) (*kube.Deployment, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if d, ok := c.deployments[name]; ok {
 		return d, nil
 	}
@@ -166,5 +171,66 @@ func TestManagerAPIApplyFlow(t *testing.T) {
 	}
 	if h := do(t, mux, "GET", "/api/v1/history", "", "").Body.String(); !strings.Contains(h, `"summary"`) {
 		t.Errorf("history: %s", h)
+	}
+}
+
+func TestRunManagerReportsAndRecovers(t *testing.T) {
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &memCluster{cms: map[string]*kube.ConfigMap{}, secrets: map[string]*kube.Secret{}, deployments: map[string]*kube.Deployment{}}
+	c.deployments["gnmic-output"] = &kube.Deployment{}
+	c.deployments["otel-collector"] = &kube.Deployment{}
+	m := apply.New(c, cat)
+	st := NewStore(time.Now())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go runManager(ctx, st, m, 10*time.Millisecond)
+
+	// gnmic is missing: the component says so, the monitor keeps running.
+	component := func() Component {
+		for _, comp := range st.Snapshot(time.Now()).Components {
+			if comp.Name == "manager" {
+				return comp
+			}
+		}
+		return Component{}
+	}
+	waitFor(t, func() bool { c := component(); return !c.OK && strings.Contains(c.Detail, "gnmic") })
+	if err := m.Status(); err == nil {
+		t.Error("manager status is ok while gnmic is missing")
+	}
+
+	c.mu.Lock()
+	c.deployments["gnmic"] = &kube.Deployment{}
+	c.mu.Unlock()
+	waitFor(t, func() bool { return component().OK && m.Status() == nil })
+}
+
+func TestWritesReturnReasonBeforeInit(t *testing.T) {
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerManagerAPI(mux, apply.New(&memCluster{secrets: map[string]*kube.Secret{
+		"mdt-admin": {Data: map[string][]byte{"token": []byte("s3cret")}},
+	}}, cat))
+	rec := do(t, mux, "PUT", "/api/v1/draft", "site: x\n", "s3cret")
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "not initialized") {
+		t.Errorf("PUT draft before Init: %d %s, want 503 with the reason", rec.Code, rec.Body)
+	}
+}
+
+// waitFor polls cond for up to 2 seconds.
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met in time")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

@@ -126,9 +126,6 @@ func main() {
 			log.Fatalf("catalog: %v", err)
 		}
 		mgr = apply.New(kc, cat)
-		if err := mgr.Init(context.Background()); err != nil {
-			log.Fatalf("manager init: %v", err)
-		}
 	default:
 		log.Fatalf("MANAGER %q: only k8s is known", managerMode)
 	}
@@ -184,6 +181,9 @@ func main() {
 	defer stop()
 
 	// Start collectors in goroutines
+	if mgr != nil {
+		go runManager(ctx, st, mgr, 60*time.Second)
+	}
 	go RunAPI(ctx, st, collectors, poll)
 	go RunConfig(ctx, st, mdtConfig, 60*time.Second)
 	go RunNATS(ctx, st, natsURL, natsSubject)

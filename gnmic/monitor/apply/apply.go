@@ -52,6 +52,8 @@ var (
 	ErrNoDraft = errors.New("no draft: PUT /api/v1/draft first")
 	// ErrNoVersion is returned by Rollback for an id that is not in the history.
 	ErrNoVersion = errors.New("no such version in the history")
+	// ErrNotInitialized is the status before the first Init.
+	ErrNotInitialized = errors.New("manager not initialized yet")
 	// ErrNoToken is returned by AdminToken when the mdt-admin Secret or its token key is missing or empty.
 	ErrNoToken = errors.New("mdt-admin Secret with key token is missing or empty")
 )
@@ -82,11 +84,19 @@ type Manager struct {
 	cat     *catalog.Catalog
 	mu      sync.Mutex
 	draft   *settings.Settings
+	initErr error // result of the last Init; nil when the manager is usable
 }
 
 // New returns a manager over the cluster with the embedded catalog.
 func New(cluster Cluster, cat *catalog.Catalog) *Manager {
-	return &Manager{cluster: cluster, cat: cat}
+	return &Manager{cluster: cluster, cat: cat, initErr: ErrNotInitialized}
+}
+
+// Status returns nil when the manager is usable (Init succeeded), else the reason.
+func (m *Manager) Status() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.initErr
 }
 
 // Catalog returns the catalog the manager renders from.
@@ -98,6 +108,14 @@ func (m *Manager) Catalog() *catalog.Catalog {
 // ConfigMap is missing, the configs rendered from the current settings. Then it reconciles the Deployments against
 // the ConfigMaps, so a start after an interrupted apply heals the rollout.
 func (m *Manager) Init(ctx context.Context) error {
+	err := m.initialize(ctx)
+	m.mu.Lock()
+	m.initErr = err
+	m.mu.Unlock()
+	return err
+}
+
+func (m *Manager) initialize(ctx context.Context) error {
 	s, err := m.Current(ctx)
 	if errors.Is(err, kube.ErrNotFound) {
 		s = settings.Default()
@@ -262,13 +280,26 @@ func (m *Manager) apply(ctx context.Context, s settings.Settings, who, what stri
 			changed = append(changed, d.file)
 		}
 	}
+	sb, err := settingsYAML(s)
+	if err != nil {
+		return Entry{}, err
+	}
+	oldSettings, err := m.readData(ctx, settingsMap)
+	if err != nil {
+		return Entry{}, err
+	}
+	if oldSettings[settingsKey] != string(sb) {
+		changed = append([]string{"settings"}, changed...)
+	}
 	if err := m.writeConfigMaps(ctx, files); err != nil {
 		return Entry{}, err
 	}
 	if err := m.writeSettings(ctx, s); err != nil {
 		return Entry{}, err
 	}
-	e := Entry{Time: time.Now().UTC(), Who: who, Summary: what + ": no config change", Settings: s}
+	// History is the audit log: an entry for a settings change (phase 4 targets change no rendered file) or a
+	// ConfigMap change. An apply that changes nothing adds no entry.
+	e := Entry{Time: time.Now().UTC(), Who: who, Summary: what + ": no change", Settings: s}
 	if len(changed) > 0 {
 		e.Summary = what + ": changed " + strings.Join(changed, ", ")
 		if e, err = m.appendHistory(ctx, e); err != nil {
@@ -349,11 +380,15 @@ func (m *Manager) writeConfigMaps(ctx context.Context, files map[string][]byte) 
 }
 
 func (m *Manager) writeSettings(ctx context.Context, s settings.Settings) error {
-	b, err := yaml.Marshal(s)
+	b, err := settingsYAML(s)
 	if err != nil {
 		return err
 	}
 	return m.upsert(ctx, settingsMap, map[string]string{settingsKey: string(b)})
+}
+
+func settingsYAML(s settings.Settings) ([]byte, error) {
+	return yaml.Marshal(s)
 }
 
 // appendHistory adds e under the next id and drops all but the newest historyKeep versions.

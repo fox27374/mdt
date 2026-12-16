@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"gnmic-monitor/apply"
 	"gnmic-monitor/catalog"
@@ -103,9 +105,14 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 }
 
 // requireAdmin lets the request through only with the mdt-admin token. Without the Secret (or its token) the writes
-// return 503, so the manager is readable before the admin is set up.
+// return 503, so the manager is readable before the admin is set up. A manager that failed its Init (see
+// runManager) also answers 503, with the reason.
 func requireAdmin(m *apply.Manager, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if err := m.Status(); err != nil {
+			apiError(w, http.StatusServiceUnavailable, fmt.Errorf("manager unavailable: %w", err))
+			return
+		}
 		tok, err := m.AdminToken(r.Context())
 		if err != nil {
 			apiError(w, http.StatusServiceUnavailable, fmt.Errorf("admin token unavailable: %w", err))
@@ -118,6 +125,26 @@ func requireAdmin(m *apply.Manager, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		next(w, r)
+	}
+}
+
+// runManager runs Init until it succeeds, retrying every `every`. The result is the "manager" component of the status
+// view. A failure does not stop the monitor: the status view stays up and the write endpoints answer 503 with the
+// reason until a retry works.
+func runManager(ctx context.Context, st *Store, m *apply.Manager, every time.Duration) {
+	for {
+		err := m.Init(ctx)
+		if err == nil {
+			st.SetComponent(Component{Name: "manager", OK: true, Detail: "ready"})
+			return
+		}
+		log.Printf("manager: %v (retry in %s)", err, every)
+		st.SetComponent(Component{Name: "manager", OK: false, Detail: err.Error()})
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
 	}
 }
 
