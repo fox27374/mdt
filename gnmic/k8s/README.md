@@ -148,6 +148,20 @@ mounts in the pod annotation `mdt/config-hash`; a Deployment whose hash differs 
 the next apply, or by the monitor start. The draft lives in the monitor's memory: a monitor restart drops it (the applied settings stay).
 Collectors are the gnmic pods, found by the label `app=gnmic`.
 
+### Forms in the browser
+
+Open https://localhost:8443/manager after the login (the status page at `/` has a Settings link). The page edits the
+draft: subscriptions per profile with their credential set, the credential sets, the OpenTelemetry and Splunk settings,
+the diff, Apply and the history with Rollback. A first-run wizard opens while the history has no admin apply; Skip hides it.
+The add-on for an existing collector is at `/api/v1/render/otel-addon.yaml`.
+
+Credentials and the HEC token are write-only. The forms store them in the Secrets `mdt-credentials` (per set
+`<PREFIX>_USERNAME` and `<PREFIX>_PASSWORD`) and `mdt-otel` (`SPLUNK_HEC_TOKEN`). The gnmic and otel-collector pods read
+these Secrets after `gnmic-env` and `otel-env`, so a key in both is taken from the manager Secret. A write takes effect
+with the next Apply, which restarts gnmic (credentials) or the otel-collector (token); the diff lists the pending change
+by set name, and the history records it without the value. The monitor never returns or logs a value: the API answers
+only whether a set has its values.
+
 ## Regenerate and test
 
 After editing `gnmic/config/`:

@@ -15,6 +15,7 @@ import (
 
 	"gnmic-monitor/apply"
 	"gnmic-monitor/catalog"
+	"gnmic-monitor/render"
 	"gnmic-monitor/settings"
 
 	"gopkg.in/yaml.v3"
@@ -114,11 +115,11 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 	}))
 	mux.HandleFunc("GET /api/v1/settings", read(func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.Current(r.Context())
-		writeSettings(w, s, err)
+		writeSettings(w, r, s, err)
 	}))
 	mux.HandleFunc("GET /api/v1/draft", read(func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.Draft(r.Context())
-		writeSettings(w, s, err)
+		writeSettings(w, r, s, err)
 	}))
 	mux.HandleFunc("PUT /api/v1/draft", auth(func(w http.ResponseWriter, r *http.Request, _ string) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDraftBytes))
@@ -187,6 +188,92 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 	mux.HandleFunc("GET /api/v1/catalog", read(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, catalogView(m.Catalog()))
 	}))
+	// Write-only values (secrets.go): reads say whether a value is set, never the value.
+	mux.HandleFunc("GET /api/v1/credentials", read(func(w http.ResponseWriter, r *http.Request) {
+		st, err := m.CredentialStatuses(r.Context())
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+	}))
+	mux.HandleFunc("PUT /api/v1/credentials/{name}", auth(func(w http.ResponseWriter, r *http.Request, who string) {
+		var in struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if err := m.SetCredentials(r.Context(), r.PathValue("name"), in.Username, in.Password, who); err != nil {
+			secretError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux.HandleFunc("DELETE /api/v1/credentials/{name}", auth(func(w http.ResponseWriter, r *http.Request, who string) {
+		if err := m.DeleteCredentials(r.Context(), r.PathValue("name"), who); err != nil {
+			secretError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux.HandleFunc("GET /api/v1/otel/token", read(func(w http.ResponseWriter, r *http.Request) {
+		set, err := m.OtelTokenSet(r.Context())
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"set": set})
+	}))
+	mux.HandleFunc("PUT /api/v1/otel/token", auth(func(w http.ResponseWriter, r *http.Request, who string) {
+		var in struct {
+			Token string `json:"token"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if err := m.SetOtelToken(r.Context(), in.Token, who); err != nil {
+			secretError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	// The add-on file for an existing collector, rendered from the draft (or the applied settings).
+	mux.HandleFunc("GET /api/v1/render/otel-addon.yaml", read(func(w http.ResponseWriter, r *http.Request) {
+		s, err := m.Draft(r.Context())
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		files, err := render.Render(s, m.Catalog())
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		b, ok := files["otel-addon.yaml"]
+		if !ok {
+			apiError(w, http.StatusNotFound, errors.New("otel is off in the draft: no add-on file"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/yaml")
+		w.Header().Set("Content-Disposition", `attachment; filename="otel-addon.yaml"`)
+		w.Write(b)
+	}))
+}
+
+// secretError maps the errors of the secret writes to status codes.
+func secretError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, apply.ErrInvalid):
+		apiError(w, http.StatusBadRequest, err)
+	case errors.Is(err, apply.ErrUnknownSet):
+		apiError(w, http.StatusNotFound, err)
+	case errors.Is(err, apply.ErrSetInUse):
+		apiError(w, http.StatusConflict, err)
+	default:
+		apiError(w, http.StatusInternalServerError, err)
+	}
 }
 
 // authenticate lets a request through with the Bearer token ("token") or a session ("admin"). Without the token
@@ -299,8 +386,9 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	}
 }
 
-// writeSettings writes settings as YAML, the file form that PUT /api/v1/draft accepts back.
-func writeSettings(w http.ResponseWriter, s settings.Settings, err error) {
+// writeSettings writes settings as YAML, the file form that PUT /api/v1/draft accepts back. ?format=json gives the
+// same document as JSON (keys as in the YAML), the form the GUI edits.
+func writeSettings(w http.ResponseWriter, r *http.Request, s settings.Settings, err error) {
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, err)
 		return
@@ -308,6 +396,15 @@ func writeSettings(w http.ResponseWriter, s settings.Settings, err error) {
 	b, err := yaml.Marshal(s)
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if r.URL.Query().Get("format") == "json" {
+		var doc any
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, doc)
 		return
 	}
 	w.Header().Set("Content-Type", "application/yaml")

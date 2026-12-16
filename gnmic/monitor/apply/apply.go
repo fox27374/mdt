@@ -38,13 +38,14 @@ const (
 	hashKey       = "mdt/config-hash" // pod template annotation: hash of the file the Deployment mounts
 )
 
-// deployed says which ConfigMap a rendered file goes to and which Deployment restarts when the file changes.
-// config.yaml is not written when the draft turns otel off: the otel-collector keeps its last config then.
+// deployed says which ConfigMap a rendered file goes to, which Deployment restarts when the file changes, and which
+// manager Secret (see secrets.go; "" for none) the Deployment reads. config.yaml is not written when the draft turns
+// otel off: the otel-collector keeps its last config then.
 // shortcut: otel off leaves the otel ConfigMap as it was, upgrade: remove the otel component so no collector reads it.
-var deployed = []struct{ file, configMap, deployment string }{
-	{"mdt-consul.yaml", gnmicMap, "gnmic"},
-	{"output.yaml", gnmicMap, "gnmic-output"},
-	{"config.yaml", otelMap, "otel-collector"},
+var deployed = []struct{ file, configMap, deployment, secret string }{
+	{"mdt-consul.yaml", gnmicMap, "gnmic", "credentials"},
+	{"output.yaml", gnmicMap, "gnmic-output", ""},
+	{"config.yaml", otelMap, "otel-collector", "otel"},
 }
 
 var (
@@ -192,19 +193,26 @@ func (m *Manager) SetDraft(s settings.Settings) error {
 	return nil
 }
 
-// Diff returns the unified diff of the deployed configs against the draft's rendered configs, one section per file.
-// It is "" without a draft or when the rendered configs are the same.
+// Diff returns the pending secret changes (one line each, values never shown), then the unified diff of the deployed
+// configs against the draft's rendered configs, one section per file. It is "" when nothing is pending.
 func (m *Manager) Diff(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var out strings.Builder
+	pending, err := m.pending(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, k := range sortedKeys(pending) {
+		out.WriteString(pending[k] + "\n")
+	}
 	if m.draft == nil {
-		return "", nil
+		return out.String(), nil
 	}
 	files, err := render.Render(*m.draft, m.cat)
 	if err != nil {
 		return "", err
 	}
-	var out strings.Builder
 	for _, d := range deployed {
 		b, ok := files[d.file]
 		if !ok {
@@ -223,10 +231,23 @@ func (m *Manager) Diff(ctx context.Context) (string, error) {
 func (m *Manager) Apply(ctx context.Context, who string) (Entry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.draft == nil {
-		return Entry{}, ErrNoDraft
+	s, what := m.draft, "draft"
+	if s == nil {
+		// Without a draft, Apply rolls out pending secret changes only.
+		pending, err := m.pending(ctx)
+		if err != nil {
+			return Entry{}, err
+		}
+		if len(pending) == 0 {
+			return Entry{}, ErrNoDraft
+		}
+		cur, err := m.Current(ctx)
+		if err != nil {
+			return Entry{}, err
+		}
+		s, what = &cur, "secrets"
 	}
-	e, err := m.apply(ctx, *m.draft, who, "draft")
+	e, err := m.apply(ctx, *s, who, what)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -310,6 +331,13 @@ func (m *Manager) apply(ctx context.Context, s settings.Settings, who, what stri
 	if oldSettings[settingsKey] != string(sb) {
 		changed = append([]string{"settings"}, changed...)
 	}
+	pending, err := m.pending(ctx)
+	if err != nil {
+		return Entry{}, err
+	}
+	for _, k := range sortedKeys(pending) {
+		changed = append(changed, pending[k])
+	}
 	if err := m.writeConfigMaps(ctx, files); err != nil {
 		return Entry{}, err
 	}
@@ -328,6 +356,11 @@ func (m *Manager) apply(ctx context.Context, s settings.Settings, who, what stri
 	if err := m.reconcile(ctx, files); err != nil {
 		return Entry{}, fmt.Errorf("configs are written, rollout did not start (apply again to retry): %w", err)
 	}
+	if len(pending) > 0 {
+		if err := m.clearPending(ctx); err != nil {
+			return Entry{}, err
+		}
+	}
 	return e, nil
 }
 
@@ -335,13 +368,17 @@ func (m *Manager) apply(ctx context.Context, s settings.Settings, who, what stri
 // the Deployments whose annotation differs: a changed pod template is a rolling restart. A failed patch is named in
 // the error and the other Deployments are still reconciled. Patched Deployments are skipped on the next call.
 func (m *Manager) reconcile(ctx context.Context, files map[string][]byte) error {
+	state, err := m.readData(ctx, stateMap)
+	if err != nil {
+		return err
+	}
 	var errs []error
 	for _, d := range deployed {
 		b, ok := files[d.file]
 		if !ok {
 			continue
 		}
-		want := configHash(b)
+		want := configHash(b, secretHashInput(state, d.secret))
 		dep, err := m.cluster.GetDeployment(ctx, d.deployment)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", d.deployment, err))
@@ -372,10 +409,21 @@ func (m *Manager) deployedFiles(ctx context.Context) (map[string][]byte, error) 
 	return files, nil
 }
 
-// configHash is the value of the mdt/config-hash annotation.
-func configHash(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+// configHash is the value of the mdt/config-hash annotation: the file, then the secret input (see secretHashInput).
+func configHash(b []byte, secretInput string) string {
+	h := sha256.New()
+	h.Write(b)
+	h.Write([]byte(secretInput))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // writeConfigMaps writes the rendered files into their ConfigMaps. A ConfigMap gets only the files it holds, so

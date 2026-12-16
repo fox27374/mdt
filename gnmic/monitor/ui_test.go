@@ -274,3 +274,23 @@ func TestUIHandler(t *testing.T) {
 		}
 	})
 }
+
+func TestManagerPage(t *testing.T) {
+	handler := uiHandler()
+	for _, path := range []string{"/manager", "/manager.js"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d, want 200", path, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest("GET", "/manager", nil))
+	body := w.Body.String()
+	if !strings.Contains(body, `src="/manager.js"`) || strings.Contains(body, "__VERSION__") {
+		t.Error("manager page does not load /manager.js or has no version filled in")
+	}
+	if !strings.Contains(string(indexHTML), `href="/manager"`) {
+		t.Error("status page has no Settings link to /manager")
+	}
+}

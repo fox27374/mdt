@@ -302,7 +302,7 @@ done
 m="$tmp/manager-otel.yaml"
 expect "$m" Role monitor-manager 1 "manager role"
 expect "$m" RoleBinding monitor-manager 1 "manager rolebinding"
-want_rules=$'res=configmaps, names= verbs=get,list,create,update,patch,\nres=secrets, names=mdt-admin,mdt-tls, verbs=get,update,\nres=secrets, names= verbs=create,\nres=pods, names= verbs=list,\nres=deployments, names= verbs=get,patch,'
+want_rules=$'res=configmaps, names= verbs=get,list,create,update,patch,\nres=secrets, names=mdt-admin,mdt-tls,mdt-credentials,mdt-otel, verbs=get,update,\nres=secrets, names= verbs=create,\nres=pods, names= verbs=list,\nres=deployments, names= verbs=get,patch,'
 [[ "$(role_rules "$m")" == "$want_rules" ]] || { echo "check: manager Role rules differ from rbac.yaml:" >&2; role_rules "$m" >&2; exit 1; }
 grep -Fq "kind: ServiceAccount" "$m" && awk '/^kind: RoleBinding$/{rb=1} rb && /^  name: monitor$/{ok=1} /^---$/{rb=0} END{exit !ok}' "$m" || { echo "check: manager RoleBinding has no subject monitor" >&2; exit 1; }
 grep -Eq "^ +- /app/config/mdt-consul.yaml\$" "$m" || { echo "check: manager gnmic args do not load mdt-consul.yaml" >&2; exit 1; }
@@ -312,8 +312,22 @@ grep -Fq "value: k8s" "$m" && grep -A1 "name: MANAGER\$" "$m" | grep -Fq "value:
 grep -A1 "name: COLLECTORS_K8S_SELECTOR\$" "$m" | grep -Fq "value: app=gnmic" || { echo "check: manager has no COLLECTORS_K8S_SELECTOR=app=gnmic" >&2; exit 1; }
 grep -A1 "name: MDT_CONFIG\$" "$m" | grep -Fq "value: /app/config/mdt-consul.yaml" || { echo "check: manager MDT_CONFIG is not mdt-consul.yaml" >&2; exit 1; }
 [[ "$(grep -c "automountServiceAccountToken: true" "$m")" == 1 ]] || { echo "check: manager monitor does not mount its token" >&2; exit 1; }
-# The monitor creates mdt-gnmic-config, so its own mount must not wait for it (first start would deadlock).
-[[ "$(grep -c "optional: true" "$m")" == 1 ]] || { echo "check: manager monitor mount of mdt-gnmic-config is not optional" >&2; exit 1; }
+# The optional: true entries are the monitor's mount of mdt-gnmic-config (it creates that ConfigMap, so it must start
+# without it: a first start would deadlock) and the two write-only Secrets, which exist only after a first write.
+[[ "$(grep -c "optional: true" "$m")" == 3 ]] || { echo "check: manager optional mounts/secrets are not the three expected" >&2; exit 1; }
+# envFrom (awk, stdlib only): the manager's Secrets come after the user's env Secrets, so they win on duplicate keys.
+envfrom_list() {
+  awk '
+    /^---$/ { kind=""; dn=""; m=0 }
+    /^kind: / { kind=$2 }
+    /^metadata:/ { m=1; next }
+    m && /^  name: / { dn=$2; m=0 }
+    kind == "Deployment" && /^ *- secretRef:$/ { sr = 1; next }
+    sr && /^ +name: / { print dn, $2; sr = 0 }
+  ' "$1"
+}
+want_envfrom=$'gnmic gnmic-env\ngnmic mdt-credentials\notel-collector otel-env\notel-collector mdt-otel'
+[[ "$(envfrom_list "$m")" == "$want_envfrom" ]] || { echo "check: manager envFrom differs:" >&2; envfrom_list "$m" >&2; exit 1; }
 # HTTPS (LISTEN_TLS, 8443): the container port, both probes and the Service port follow. Plain 8080 is not served.
 grep -Fq "containerPort: 8443" "$m" && ! grep -Fq "containerPort: 8080" "$m" || { echo "check: manager container port is not 8443" >&2; exit 1; }
 [[ "$(grep -c "scheme: HTTPS" "$m")" == 2 ]] || { echo "check: manager probes are not HTTPS" >&2; exit 1; }

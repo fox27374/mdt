@@ -731,6 +731,7 @@
 		<div class="auth">
 			<button type="button" id="loginBtn">Log in</button>
 			<span id="whoami" hidden></span>
+			<a id="settingsLink" href="/manager" hidden>Settings</a>
 			<button type="button" id="logoutBtn" hidden>Log out</button>
 		</div>
 	</header>
@@ -1778,6 +1779,7 @@
 			const loggedIn = auth.user !== "";
 			document.getElementById("loginBtn").hidden = loggedIn;
 			document.getElementById("logoutBtn").hidden = !loggedIn;
+			document.getElementById("settingsLink").hidden = !loggedIn;
 			const whoami = document.getElementById("whoami");
 			whoami.hidden = !loggedIn;
 			whoami.textContent = loggedIn ? auth.user + " \u00b7" : "";
