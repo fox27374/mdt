@@ -438,3 +438,37 @@ func BenchmarkParseTargets(b *testing.B) {
 		_, _ = parseTargets(bytes.Clone(body), "owner")
 	}
 }
+
+// TestPollRoundDropsGoneCollector: a collector that left the list takes its check and targets with it.
+func TestPollRoundDropsGoneCollector(t *testing.T) {
+	fixtureBody, err := os.ReadFile("testdata/api_targets_gnmic-1.json")
+	if err != nil {
+		t.Fatalf("failed to read fixture: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(fixtureBody)
+	}))
+	defer server.Close()
+	st := NewStore(time.Now())
+	col := Collector{Name: "gnmic-1", URL: server.URL}
+	hasComponent := func() bool {
+		for _, c := range st.Snapshot(time.Now()).Components {
+			if c.Name == "collector gnmic-1" {
+				return true
+			}
+		}
+		return false
+	}
+
+	known := pollRound(st, []Collector{col}, nil)
+	if !hasComponent() || len(st.Snapshot(time.Now()).Targets) == 0 {
+		t.Fatal("collector present: want its check and targets in the store")
+	}
+	known = pollRound(st, nil, known)
+	if hasComponent() || len(st.Snapshot(time.Now()).Targets) != 0 {
+		t.Error("collector gone: its check or targets are still in the store")
+	}
+	if len(known) != 0 {
+		t.Errorf("known after gone = %v, want empty", known)
+	}
+}

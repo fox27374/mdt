@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -128,8 +129,8 @@ func TestInitCreatesSettingsAndConfigs(t *testing.T) {
 			t.Errorf("ConfigMap %s not created", name)
 		}
 	}
-	if _, ok := f.cms[historyMap]; ok {
-		t.Error("history created at start; it should start with the first apply")
+	if hist, _ := m.History(context.Background()); len(hist) != 1 || hist[0].Summary != "baseline" {
+		t.Errorf("history at start = %+v, want the baseline entry", hist)
 	}
 	cur, err := m.Current(context.Background())
 	if err != nil || cur.Site != settings.Default().Site {
@@ -187,7 +188,7 @@ func TestDiffAndApplyRestartsOnlyChanged(t *testing.T) {
 	if !slices.Equal(f.patches, []string{"gnmic"}) {
 		t.Errorf("restarts = %v, want [gnmic]", f.patches)
 	}
-	if e.ID != 1 || e.Who != "test" || e.Summary != "draft: changed settings, mdt-consul.yaml" {
+	if e.ID != 2 || e.Who != "test" || e.Summary != "draft: changed settings, mdt-consul.yaml" {
 		t.Errorf("entry = %+v", e)
 	}
 	if _, err := m.Apply(ctx, "test"); !errors.Is(err, ErrNoDraft) {
@@ -229,7 +230,7 @@ func TestHistoryKeepsLastTen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hist) != historyKeep || hist[0].ID != 12 || hist[len(hist)-1].ID != 3 {
+	if len(hist) != historyKeep || hist[0].ID != 13 || hist[len(hist)-1].ID != 4 {
 		t.Fatalf("history ids: got %d entries, newest %d", len(hist), hist[0].ID)
 	}
 	if hist[0].Settings.Site != "" {
@@ -255,11 +256,11 @@ func TestRollbackAppliesOldVersion(t *testing.T) {
 	if _, err := m.Apply(ctx, "test"); err != nil {
 		t.Fatal(err)
 	}
-	e, err := m.Rollback(ctx, 1, "test")
+	e, err := m.Rollback(ctx, 2, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.ID != 3 || !strings.HasPrefix(e.Summary, "rollback to 1: ") {
+	if e.ID != 4 || !strings.HasPrefix(e.Summary, "rollback to 2: ") {
 		t.Errorf("rollback entry = %+v", e)
 	}
 	if cur, _ := m.Current(ctx); cur.Site != "first" {
@@ -312,8 +313,8 @@ func TestApplyRetryAfterFailedPatch(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "configs are written") || !strings.Contains(err.Error(), "gnmic: forbidden") {
 		t.Fatalf("err = %v, want the written-configs message naming gnmic", err)
 	}
-	if hist, _ := m.History(ctx); len(hist) != 1 {
-		t.Fatalf("history after failed rollout has %d entries, want 1", len(hist))
+	if hist, _ := m.History(ctx); len(hist) != 2 {
+		t.Fatalf("history after failed rollout has %d entries, want 2", len(hist))
 	}
 
 	// Retry: the draft is kept, the ConfigMaps are unchanged, the rollout still happens and no history entry is added.
@@ -330,8 +331,8 @@ func TestApplyRetryAfterFailedPatch(t *testing.T) {
 	if !slices.Equal(f.patches, []string{"gnmic"}) {
 		t.Errorf("patches on retry = %v, want [gnmic]", f.patches)
 	}
-	if hist, _ := m.History(ctx); len(hist) != 1 {
-		t.Errorf("history after retry has %d entries, want 1", len(hist))
+	if hist, _ := m.History(ctx); len(hist) != 2 {
+		t.Errorf("history after retry has %d entries, want 2", len(hist))
 	}
 
 	// Same settings again: nothing changed, nothing patched.
@@ -360,14 +361,14 @@ func TestSettingsOnlyChangeAddsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.ID != 1 || e.Summary != "draft: changed settings" {
-		t.Errorf("entry = %d %q, want id 1 with summary for settings only", e.ID, e.Summary)
+	if e.ID != 2 || e.Summary != "draft: changed settings" {
+		t.Errorf("entry = %d %q, want id 2 with summary for settings only", e.ID, e.Summary)
 	}
 	if len(f.patches) != 0 {
 		t.Errorf("settings-only apply patched %v", f.patches)
 	}
-	if hist, _ := m.History(ctx); len(hist) != 1 {
-		t.Errorf("history has %d entries, want 1", len(hist))
+	if hist, _ := m.History(ctx); len(hist) != 2 {
+		t.Errorf("history has %d entries, want 2 (baseline and the change)", len(hist))
 	}
 
 	// The same settings again change nothing: no entry.
@@ -377,7 +378,7 @@ func TestSettingsOnlyChangeAddsHistory(t *testing.T) {
 	if _, err := m.Apply(ctx, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if hist, _ := m.History(ctx); len(hist) != 1 {
+	if hist, _ := m.History(ctx); len(hist) != 2 {
 		t.Errorf("no-op apply added history: %d entries", len(hist))
 	}
 }
@@ -402,5 +403,27 @@ func TestStatusReportsInitResult(t *testing.T) {
 	f.deployments["gnmic"] = &kube.Deployment{}
 	if err := m.Init(context.Background()); err != nil || m.Status() != nil {
 		t.Errorf("retry Init = %v, status %v; want success", err, m.Status())
+	}
+}
+
+// TestInitBaselineOnlyWhenHistoryEmpty: the first Init writes the starting settings as entry 1, later Inits write
+// nothing.
+func TestInitBaselineOnlyWhenHistoryEmpty(t *testing.T) {
+	ctx := context.Background()
+	m, f := newTestManager(t)
+	hist, err := m.History(ctx)
+	if err != nil || len(hist) != 1 || hist[0].ID != 1 || hist[0].Summary != "baseline" {
+		t.Fatalf("first Init history = %+v, %v; want entry 1 baseline", hist, err)
+	}
+	before := f.cms[historyMap].Data
+
+	if err := m.Init(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if hist, _ := m.History(ctx); len(hist) != 1 {
+		t.Errorf("second Init history has %d entries, want 1", len(hist))
+	}
+	if !maps.Equal(before, f.cms[historyMap].Data) {
+		t.Error("second Init changed the history ConfigMap")
 	}
 }
