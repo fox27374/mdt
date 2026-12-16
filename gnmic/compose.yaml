@@ -5,7 +5,7 @@ x-mdt: &mdt
     driver: journald
   # Project version, rewritten by scripts/bump-version. Services must not define their own labels: the merge is shallow.
   labels:
-    io.mdt.version: "2.5.0"
+    io.mdt.version: "2.5.1"
 
 # Services that need no host access. Not for consul: its image entrypoint (su-exec, chown) needs CAP_SETUID/SETGID/CHOWN.
 x-hardened: &hardened

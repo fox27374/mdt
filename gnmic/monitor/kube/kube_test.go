@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // fakeAPI serves one request per call and records what the client sent.
@@ -123,21 +122,35 @@ func TestListPodsSelector(t *testing.T) {
 	}
 }
 
-func TestRestartDeploymentPatch(t *testing.T) {
+func TestPatchDeploymentUsesAppsGroup(t *testing.T) {
 	f := &fakeAPI{response: `{}`}
 	c := newTestClient(t, f)
-	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
-	if err := c.RestartDeployment(context.Background(), "gnmic", at); err != nil {
+	if err := c.PatchDeployment(context.Background(), "gnmic", map[string]string{"mdt/config-hash": "abc"}); err != nil {
 		t.Fatal(err)
 	}
-	if f.method != "PATCH" || f.path != "/api/v1/namespaces/mdt/deployments/gnmic" {
-		t.Errorf("request %s %s", f.method, f.path)
+	if f.method != "PATCH" || f.path != "/apis/apps/v1/namespaces/mdt/deployments/gnmic" {
+		t.Errorf("request %s %s, want PATCH on the apps/v1 path", f.method, f.path)
 	}
 	if f.ctype != "application/strategic-merge-patch+json" {
 		t.Errorf("content type %q", f.ctype)
 	}
-	if !strings.Contains(f.body, `"mdt/restartedAt":"2026-12-16T10:00:00Z"`) {
+	if !strings.Contains(f.body, `"spec":{"template":{"metadata":{"annotations":{"mdt/config-hash":"abc"}}}}`) {
 		t.Errorf("patch body %s", f.body)
+	}
+}
+
+func TestGetDeploymentUsesAppsGroup(t *testing.T) {
+	f := &fakeAPI{response: `{"spec":{"template":{"metadata":{"annotations":{"mdt/config-hash":"abc"}}}}}`}
+	c := newTestClient(t, f)
+	d, err := c.GetDeployment(context.Background(), "gnmic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.method != "GET" || f.path != "/apis/apps/v1/namespaces/mdt/deployments/gnmic" {
+		t.Errorf("request %s %s", f.method, f.path)
+	}
+	if d.Spec.Template.Metadata.Annotations["mdt/config-hash"] != "abc" {
+		t.Errorf("annotations = %v", d.Spec.Template.Metadata.Annotations)
 	}
 }
 

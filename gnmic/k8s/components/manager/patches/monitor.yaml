@@ -11,6 +11,8 @@ spec:
         - name: config
           configMap:
             name: mdt-gnmic-config
+            # The monitor creates this ConfigMap at its first start, so it must start without it (else no pod ever creates it).
+            optional: true
       containers:
         - name: monitor
           env:

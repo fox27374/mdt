@@ -7,22 +7,34 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"gnmic-monitor/catalog"
 	"gnmic-monitor/kube"
+	"gnmic-monitor/render"
 	"gnmic-monitor/settings"
 )
 
-// fakeCluster keeps the ConfigMaps and Secrets in memory and records the Deployment restarts.
+// fakeCluster keeps the ConfigMaps, Secrets and Deployments in memory and records the patched Deployments.
+// failPatch makes the patch of a named Deployment fail.
 type fakeCluster struct {
-	cms      map[string]*kube.ConfigMap
-	secrets  map[string]*kube.Secret
-	restarts []string
+	cms         map[string]*kube.ConfigMap
+	secrets     map[string]*kube.Secret
+	deployments map[string]*kube.Deployment
+	patches     []string
+	failPatch   map[string]bool
 }
 
 func newFakeCluster() *fakeCluster {
-	return &fakeCluster{cms: map[string]*kube.ConfigMap{}, secrets: map[string]*kube.Secret{}}
+	f := &fakeCluster{
+		cms:         map[string]*kube.ConfigMap{},
+		secrets:     map[string]*kube.Secret{},
+		deployments: map[string]*kube.Deployment{},
+		failPatch:   map[string]bool{},
+	}
+	for _, name := range []string{"gnmic", "gnmic-output", "otel-collector"} {
+		f.deployments[name] = &kube.Deployment{}
+	}
+	return f
 }
 
 func (f *fakeCluster) GetConfigMap(_ context.Context, name string) (*kube.ConfigMap, error) {
@@ -57,8 +69,26 @@ func (f *fakeCluster) GetSecret(_ context.Context, name string) (*kube.Secret, e
 	return s, nil
 }
 
-func (f *fakeCluster) RestartDeployment(_ context.Context, name string, _ time.Time) error {
-	f.restarts = append(f.restarts, name)
+func (f *fakeCluster) GetDeployment(_ context.Context, name string) (*kube.Deployment, error) {
+	d, ok := f.deployments[name]
+	if !ok {
+		return nil, kube.ErrNotFound
+	}
+	return d, nil
+}
+
+func (f *fakeCluster) PatchDeployment(_ context.Context, name string, annotations map[string]string) error {
+	if f.failPatch[name] {
+		return errors.New("forbidden")
+	}
+	d := f.deployments[name]
+	if d.Spec.Template.Metadata.Annotations == nil {
+		d.Spec.Template.Metadata.Annotations = map[string]string{}
+	}
+	for k, v := range annotations {
+		d.Spec.Template.Metadata.Annotations[k] = v
+	}
+	f.patches = append(f.patches, name)
 	return nil
 }
 
@@ -73,22 +103,21 @@ func newTestManager(t *testing.T) (*Manager, *fakeCluster) {
 	if err := m.Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	f.patches = nil // Init sets the hashes of the first start; the tests count what they do after it
 	return m, f
 }
 
-// drop returns the default settings with the last subscription of one profile removed.
+// drop returns the default settings with the last subscription of the profile iosxe removed (a fixed choice: the
+// profiles are a map, and the test must not depend on its order).
 func drop(t *testing.T) settings.Settings {
 	t.Helper()
 	s := settings.Default()
-	for name, p := range s.Profiles {
-		if len(p.Subscriptions) < 2 {
-			continue
-		}
-		p.Subscriptions = p.Subscriptions[:len(p.Subscriptions)-1]
-		s.Profiles[name] = p
-		return s
+	p := s.Profiles["iosxe"]
+	if len(p.Subscriptions) < 2 {
+		t.Fatal("profile iosxe has fewer than two subscriptions in the defaults")
 	}
-	t.Fatal("no profile with two subscriptions in the defaults")
+	p.Subscriptions = p.Subscriptions[:len(p.Subscriptions)-1]
+	s.Profiles["iosxe"] = p
 	return s
 }
 
@@ -155,10 +184,10 @@ func TestDiffAndApplyRestartsOnlyChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.restarts, []string{"gnmic"}) {
-		t.Errorf("restarts = %v, want [gnmic]", f.restarts)
+	if !slices.Equal(f.patches, []string{"gnmic"}) {
+		t.Errorf("restarts = %v, want [gnmic]", f.patches)
 	}
-	if e.ID != 1 || e.Who != "test" || e.Summary != "draft: changed mdt-consul.yaml" {
+	if e.ID != 1 || e.Who != "test" || e.Summary != "draft: changed settings, mdt-consul.yaml" {
 		t.Errorf("entry = %+v", e)
 	}
 	if _, err := m.Apply(ctx, "test"); !errors.Is(err, ErrNoDraft) {
@@ -166,7 +195,7 @@ func TestDiffAndApplyRestartsOnlyChanged(t *testing.T) {
 	}
 
 	// An otel setting changes config.yaml only.
-	f.restarts = nil
+	f.patches = nil
 	s, err := m.Current(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -178,8 +207,8 @@ func TestDiffAndApplyRestartsOnlyChanged(t *testing.T) {
 	if _, err := m.Apply(ctx, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.restarts, []string{"otel-collector"}) {
-		t.Errorf("restarts = %v, want [otel-collector]", f.restarts)
+	if !slices.Equal(f.patches, []string{"otel-collector"}) {
+		t.Errorf("restarts = %v, want [otel-collector]", f.patches)
 	}
 }
 
@@ -250,5 +279,128 @@ func TestAdminToken(t *testing.T) {
 	f.secrets[adminSecret] = &kube.Secret{Data: map[string][]byte{adminTokenKey: []byte("t0k")}}
 	if tok, err := m.AdminToken(ctx); err != nil || tok != "t0k" {
 		t.Errorf("token = %q, %v", tok, err)
+	}
+}
+
+func TestInitSetsConfigHashes(t *testing.T) {
+	_, f := newTestManager(t)
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := render.Render(settings.Default(), cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"gnmic": "mdt-consul.yaml", "gnmic-output": "output.yaml", "otel-collector": "config.yaml"}
+	for dep, file := range want {
+		got := f.deployments[dep].Spec.Template.Metadata.Annotations[hashKey]
+		if got != configHash(files[file]) {
+			t.Errorf("%s: hash %q, want the hash of %s", dep, got, file)
+		}
+	}
+}
+
+func TestApplyRetryAfterFailedPatch(t *testing.T) {
+	ctx := context.Background()
+	m, f := newTestManager(t)
+	f.failPatch["gnmic"] = true
+	if err := m.SetDraft(drop(t)); err != nil {
+		t.Fatal(err)
+	}
+	_, err := m.Apply(ctx, "test")
+	if err == nil || !strings.Contains(err.Error(), "configs are written") || !strings.Contains(err.Error(), "gnmic: forbidden") {
+		t.Fatalf("err = %v, want the written-configs message naming gnmic", err)
+	}
+	if hist, _ := m.History(ctx); len(hist) != 1 {
+		t.Fatalf("history after failed rollout has %d entries, want 1", len(hist))
+	}
+
+	// Retry: the draft is kept, the ConfigMaps are unchanged, the rollout still happens and no history entry is added.
+	f.failPatch["gnmic"] = false
+	if m.draft == nil {
+		t.Fatal("draft cleared by a failed apply")
+	}
+	if err := m.SetDraft(drop(t)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Apply(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.patches, []string{"gnmic"}) {
+		t.Errorf("patches on retry = %v, want [gnmic]", f.patches)
+	}
+	if hist, _ := m.History(ctx); len(hist) != 1 {
+		t.Errorf("history after retry has %d entries, want 1", len(hist))
+	}
+
+	// Same settings again: nothing changed, nothing patched.
+	f.patches = nil
+	if err := m.SetDraft(drop(t)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Apply(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.patches) != 0 {
+		t.Errorf("unchanged apply patched %v", f.patches)
+	}
+}
+
+func TestSettingsOnlyChangeAddsHistory(t *testing.T) {
+	ctx := context.Background()
+	m, f := newTestManager(t)
+	// A target changes the settings but no rendered file (phase 4 targets come from consul).
+	s := settings.Default()
+	s.Targets = []settings.Target{{Name: "sw1", Address: "10.0.0.1", Port: 57400, Profile: "iosxe"}}
+	if err := m.SetDraft(s); err != nil {
+		t.Fatal(err)
+	}
+	e, err := m.Apply(ctx, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != 1 || e.Summary != "draft: changed settings" {
+		t.Errorf("entry = %d %q, want id 1 with summary for settings only", e.ID, e.Summary)
+	}
+	if len(f.patches) != 0 {
+		t.Errorf("settings-only apply patched %v", f.patches)
+	}
+	if hist, _ := m.History(ctx); len(hist) != 1 {
+		t.Errorf("history has %d entries, want 1", len(hist))
+	}
+
+	// The same settings again change nothing: no entry.
+	if err := m.SetDraft(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Apply(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if hist, _ := m.History(ctx); len(hist) != 1 {
+		t.Errorf("no-op apply added history: %d entries", len(hist))
+	}
+}
+
+func TestStatusReportsInitResult(t *testing.T) {
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeCluster()
+	delete(f.deployments, "gnmic") // the reconcile fails: the gnmic Deployment is missing
+	m := New(f, cat)
+	if !errors.Is(m.Status(), ErrNotInitialized) {
+		t.Errorf("status before Init = %v", m.Status())
+	}
+	if err := m.Init(context.Background()); err == nil || !strings.Contains(err.Error(), "gnmic") {
+		t.Fatalf("Init = %v, want an error naming gnmic", err)
+	}
+	if m.Status() == nil {
+		t.Error("status after failed Init is nil")
+	}
+	f.deployments["gnmic"] = &kube.Deployment{}
+	if err := m.Init(context.Background()); err != nil || m.Status() != nil {
+		t.Errorf("retry Init = %v, status %v; want success", err, m.Status())
 	}
 }

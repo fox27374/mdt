@@ -130,14 +130,38 @@ func (c *Client) ListPods(ctx context.Context, selector string) ([]Pod, error) {
 	return list.Items, nil
 }
 
-// RestartDeployment starts a rolling restart: a new value of the pod template annotation mdt/restartedAt changes
-// the pod template, so the Deployment replaces its pods.
-func (c *Client) RestartDeployment(ctx context.Context, name string, at time.Time) error {
+// Deployment is the part of a Deployment the manager reads: the pod template annotations.
+type Deployment struct {
+	Spec struct {
+		Template struct {
+			Metadata struct {
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+		} `json:"template"`
+	} `json:"spec"`
+}
+
+// GetDeployment returns the Deployment name (apps/v1), or ErrNotFound.
+func (c *Client) GetDeployment(ctx context.Context, name string) (*Deployment, error) {
+	d := &Deployment{}
+	if err := c.do(ctx, http.MethodGet, c.appsPath()+"/deployments/"+name, "", nil, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// PatchDeployment merges annotations into the pod template of the Deployment name. A changed pod template annotation
+// makes the Deployment roll its pods.
+func (c *Client) PatchDeployment(ctx context.Context, name string, annotations map[string]string) error {
 	patch := map[string]any{"spec": map[string]any{"template": map[string]any{"metadata": map[string]any{
-		"annotations": map[string]string{"mdt/restartedAt": at.UTC().Format(time.RFC3339Nano)},
+		"annotations": annotations,
 	}}}}
-	return c.do(ctx, http.MethodPatch, c.nsPath()+"/deployments/"+name,
+	return c.do(ctx, http.MethodPatch, c.appsPath()+"/deployments/"+name,
 		"application/strategic-merge-patch+json", patch, nil)
+}
+
+func (c *Client) appsPath() string {
+	return "/apis/apps/v1/namespaces/" + c.namespace
 }
 
 func (c *Client) nsPath() string {

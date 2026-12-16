@@ -130,8 +130,9 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/rollback
 curl -s localhost:8080/api/v1/catalog                           # subscriptions and profiles
 ```
 
-Apply writes the `mdt-gnmic-config` and `mdt-otel-config` ConfigMaps and restarts only the Deployments whose file
-changed. The draft lives in the monitor's memory: a monitor restart drops it (the applied settings stay).
+Apply writes the `mdt-gnmic-config` and `mdt-otel-config` ConfigMaps. Each Deployment carries the hash of the file it
+mounts in the pod annotation `mdt/config-hash`; a Deployment whose hash differs is rolled. A failed rollout is retried by
+the next apply, or by the monitor start. The draft lives in the monitor's memory: a monitor restart drops it (the applied settings stay).
 Collectors are the gnmic pods, found by the label `app=gnmic`.
 
 ## Regenerate and test

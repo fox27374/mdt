@@ -8,6 +8,8 @@ package apply
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
@@ -33,6 +35,7 @@ const (
 	otelMap       = "mdt-otel-config"
 	adminSecret   = "mdt-admin"
 	adminTokenKey = "token"
+	hashKey       = "mdt/config-hash" // pod template annotation: hash of the file the Deployment mounts
 )
 
 // deployed says which ConfigMap a rendered file goes to and which Deployment restarts when the file changes.
@@ -49,6 +52,8 @@ var (
 	ErrNoDraft = errors.New("no draft: PUT /api/v1/draft first")
 	// ErrNoVersion is returned by Rollback for an id that is not in the history.
 	ErrNoVersion = errors.New("no such version in the history")
+	// ErrNotInitialized is the status before the first Init.
+	ErrNotInitialized = errors.New("manager not initialized yet")
 	// ErrNoToken is returned by AdminToken when the mdt-admin Secret or its token key is missing or empty.
 	ErrNoToken = errors.New("mdt-admin Secret with key token is missing or empty")
 )
@@ -59,7 +64,8 @@ type Cluster interface {
 	CreateConfigMap(ctx context.Context, cm *kube.ConfigMap) error
 	UpdateConfigMap(ctx context.Context, cm *kube.ConfigMap) error
 	GetSecret(ctx context.Context, name string) (*kube.Secret, error)
-	RestartDeployment(ctx context.Context, name string, at time.Time) error
+	GetDeployment(ctx context.Context, name string) (*kube.Deployment, error)
+	PatchDeployment(ctx context.Context, name string, annotations map[string]string) error
 }
 
 // Entry is one applied version in the history. Settings are the full settings file as applied.
@@ -78,11 +84,19 @@ type Manager struct {
 	cat     *catalog.Catalog
 	mu      sync.Mutex
 	draft   *settings.Settings
+	initErr error // result of the last Init; nil when the manager is usable
 }
 
 // New returns a manager over the cluster with the embedded catalog.
 func New(cluster Cluster, cat *catalog.Catalog) *Manager {
-	return &Manager{cluster: cluster, cat: cat}
+	return &Manager{cluster: cluster, cat: cat, initErr: ErrNotInitialized}
+}
+
+// Status returns nil when the manager is usable (Init succeeded), else the reason.
+func (m *Manager) Status() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.initErr
 }
 
 // Catalog returns the catalog the manager renders from.
@@ -91,8 +105,17 @@ func (m *Manager) Catalog() *catalog.Catalog {
 }
 
 // Init creates what is missing at start: the settings (settings.Default when there are none) and, when the gnmic
-// ConfigMap is missing, the configs rendered from the current settings, so the pods that mount them can start.
+// ConfigMap is missing, the configs rendered from the current settings. Then it reconciles the Deployments against
+// the ConfigMaps, so a start after an interrupted apply heals the rollout.
 func (m *Manager) Init(ctx context.Context) error {
+	err := m.initialize(ctx)
+	m.mu.Lock()
+	m.initErr = err
+	m.mu.Unlock()
+	return err
+}
+
+func (m *Manager) initialize(ctx context.Context) error {
 	s, err := m.Current(ctx)
 	if errors.Is(err, kube.ErrNotFound) {
 		s = settings.Default()
@@ -102,16 +125,22 @@ func (m *Manager) Init(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
-	if _, err := m.cluster.GetConfigMap(ctx, gnmicMap); err == nil {
-		return nil
-	} else if !errors.Is(err, kube.ErrNotFound) {
+	if _, err := m.cluster.GetConfigMap(ctx, gnmicMap); errors.Is(err, kube.ErrNotFound) {
+		files, err := render.Render(s, m.cat)
+		if err != nil {
+			return fmt.Errorf("render current settings: %w", err)
+		}
+		if err := m.writeConfigMaps(ctx, files); err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
-	files, err := render.Render(s, m.cat)
+	files, err := m.deployedFiles(ctx)
 	if err != nil {
-		return fmt.Errorf("render current settings: %w", err)
+		return err
 	}
-	return m.writeConfigMaps(ctx, files)
+	return m.reconcile(ctx, files)
 }
 
 // Current returns the applied settings.
@@ -229,15 +258,15 @@ func (m *Manager) AdminToken(ctx context.Context) (string, error) {
 	return tok, nil
 }
 
-// apply renders s, writes the ConfigMaps and the settings, appends the history and restarts the Deployments whose
-// rendered file changed. what names the cause in the history summary.
+// apply renders s, writes the ConfigMaps and the settings, appends a history entry when a ConfigMap changed, and
+// reconciles the Deployments' config hashes. what names the cause in the history summary. A reconcile error means
+// the configs are written: applying again only retries the rollout.
 func (m *Manager) apply(ctx context.Context, s settings.Settings, who, what string) (Entry, error) {
 	files, err := render.Render(s, m.cat)
 	if err != nil {
 		return Entry{}, err
 	}
 	var changed []string
-	var restart []string
 	for _, d := range deployed {
 		b, ok := files[d.file]
 		if !ok {
@@ -249,8 +278,18 @@ func (m *Manager) apply(ctx context.Context, s settings.Settings, who, what stri
 		}
 		if old[d.file] != string(b) {
 			changed = append(changed, d.file)
-			restart = append(restart, d.deployment)
 		}
+	}
+	sb, err := settingsYAML(s)
+	if err != nil {
+		return Entry{}, err
+	}
+	oldSettings, err := m.readData(ctx, settingsMap)
+	if err != nil {
+		return Entry{}, err
+	}
+	if oldSettings[settingsKey] != string(sb) {
+		changed = append([]string{"settings"}, changed...)
 	}
 	if err := m.writeConfigMaps(ctx, files); err != nil {
 		return Entry{}, err
@@ -258,20 +297,66 @@ func (m *Manager) apply(ctx context.Context, s settings.Settings, who, what stri
 	if err := m.writeSettings(ctx, s); err != nil {
 		return Entry{}, err
 	}
-	summary := what + ": no config change"
+	// History is the audit log: an entry for a settings change (phase 4 targets change no rendered file) or a
+	// ConfigMap change. An apply that changes nothing adds no entry.
+	e := Entry{Time: time.Now().UTC(), Who: who, Summary: what + ": no change", Settings: s}
 	if len(changed) > 0 {
-		summary = what + ": changed " + strings.Join(changed, ", ")
-	}
-	e, err := m.appendHistory(ctx, Entry{Time: time.Now().UTC(), Who: who, Summary: summary, Settings: s})
-	if err != nil {
-		return Entry{}, err
-	}
-	for _, dep := range restart {
-		if err := m.cluster.RestartDeployment(ctx, dep, time.Now()); err != nil {
-			return e, fmt.Errorf("restart %s: %w", dep, err)
+		e.Summary = what + ": changed " + strings.Join(changed, ", ")
+		if e, err = m.appendHistory(ctx, e); err != nil {
+			return Entry{}, err
 		}
 	}
+	if err := m.reconcile(ctx, files); err != nil {
+		return Entry{}, fmt.Errorf("configs are written, rollout did not start (apply again to retry): %w", err)
+	}
 	return e, nil
+}
+
+// reconcile sets the mdt/config-hash annotation of each Deployment to the hash of the file it mounts and patches
+// the Deployments whose annotation differs: a changed pod template is a rolling restart. A failed patch is named in
+// the error and the other Deployments are still reconciled. Patched Deployments are skipped on the next call.
+func (m *Manager) reconcile(ctx context.Context, files map[string][]byte) error {
+	var errs []error
+	for _, d := range deployed {
+		b, ok := files[d.file]
+		if !ok {
+			continue
+		}
+		want := configHash(b)
+		dep, err := m.cluster.GetDeployment(ctx, d.deployment)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", d.deployment, err))
+			continue
+		}
+		if dep.Spec.Template.Metadata.Annotations[hashKey] == want {
+			continue
+		}
+		if err := m.cluster.PatchDeployment(ctx, d.deployment, map[string]string{hashKey: want}); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", d.deployment, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// deployedFiles returns the rendered files as the ConfigMaps hold them: the content the pods mount.
+func (m *Manager) deployedFiles(ctx context.Context) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	for _, d := range deployed {
+		data, err := m.readData(ctx, d.configMap)
+		if err != nil {
+			return nil, err
+		}
+		if v, ok := data[d.file]; ok {
+			files[d.file] = []byte(v)
+		}
+	}
+	return files, nil
+}
+
+// configHash is the value of the mdt/config-hash annotation.
+func configHash(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // writeConfigMaps writes the rendered files into their ConfigMaps. A ConfigMap gets only the files it holds, so
@@ -295,11 +380,15 @@ func (m *Manager) writeConfigMaps(ctx context.Context, files map[string][]byte) 
 }
 
 func (m *Manager) writeSettings(ctx context.Context, s settings.Settings) error {
-	b, err := yaml.Marshal(s)
+	b, err := settingsYAML(s)
 	if err != nil {
 		return err
 	}
 	return m.upsert(ctx, settingsMap, map[string]string{settingsKey: string(b)})
+}
+
+func settingsYAML(s settings.Settings) ([]byte, error) {
+	return yaml.Marshal(s)
 }
 
 // appendHistory adds e under the next id and drops all but the newest historyKeep versions.
