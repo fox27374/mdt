@@ -10,4 +10,6 @@ RUN CGO_ENABLED=0 go build -o /monitor .
 FROM docker.io/library/alpine:3.22
 COPY --from=build /monitor /usr/local/bin/monitor
 EXPOSE 8080
+# Numeric, no passwd entry needed; the k8s manifest sets runAsNonRoot to match.
+USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/monitor"]

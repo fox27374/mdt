@@ -1,0 +1,14 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitor
+spec:
+  template:
+    spec:
+      containers:
+        - name: monitor
+          env:
+            - name: OTEL_HEALTH_URL
+              value: "http://otel-collector:13133/"
+            - name: OTEL_METRICS_URL
+              value: "http://otel-collector:8888/metrics"

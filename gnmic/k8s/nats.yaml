@@ -59,3 +59,7 @@ spec:
     - name: client
       port: 4222
       targetPort: client
+    # Monitoring endpoint, read by the monitor (NATS_MON_URL).
+    - name: monitor
+      port: 8222
+      targetPort: monitor
