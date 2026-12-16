@@ -3,6 +3,7 @@
 package settings
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net/url"
@@ -199,18 +200,24 @@ func (s Settings) Validate(c *catalog.Catalog) error {
 
 // Load reads a settings file. Unknown fields are an error.
 func Load(path string) (Settings, error) {
-	var s Settings
-	f, err := os.Open(path)
+	b, err := os.ReadFile(path)
 	if err != nil {
-		return s, err
+		return Settings{}, err
 	}
-	defer f.Close()
-	dec := yaml.NewDecoder(f)
-	dec.KnownFields(true)
-	if err := dec.Decode(&s); err != nil {
+	s, err := Parse(b)
+	if err != nil {
 		return s, fmt.Errorf("%s: %w", path, err)
 	}
 	return s, nil
+}
+
+// Parse reads settings from YAML or JSON (JSON is YAML). Unknown fields are an error.
+func Parse(b []byte) (Settings, error) {
+	var s Settings
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	err := dec.Decode(&s)
+	return s, err
 }
 
 // Save writes the settings file. It holds no secrets, so the mode is the usual 0644.

@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitor
+spec:
+  template:
+    spec:
+      # The manager calls the API with the ServiceAccount token (rbac.yaml).
+      automountServiceAccountToken: true
+      volumes:
+        - name: config
+          configMap:
+            name: mdt-gnmic-config
+      containers:
+        - name: monitor
+          env:
+            - name: MANAGER
+              value: "k8s"
+            - name: COLLECTORS_K8S_SELECTOR
+              value: "app=gnmic"
+            # The config view reads the managed file (the subscriptions and intervals in use), not the base mdt.yaml.
+            - name: MDT_CONFIG
+              value: "/app/config/mdt-consul.yaml"

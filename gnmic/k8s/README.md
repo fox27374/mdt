@@ -30,6 +30,7 @@ Two toggles in the `components:` list of `kustomization.yaml`:
 - `./components/otel` (on): the OpenTelemetry collector. Remove the line to disable it.
 - `# - ./components/targets-consul` (off): targets from Consul service definitions instead of NetBox. Uncomment to enable.
   See [Targets without NetBox](#targets-without-netbox).
+- `# - ./components/manager` (off): the manager preview, see [Manager (preview)](#manager-preview). Needs `otel` and `targets-consul` on.
 
 `components/consul` is always on.
 
@@ -103,6 +104,35 @@ The add-on needs only these env vars: `SPLUNK_HEC_TOKEN` and `SPLUNK_HEC_ENDPOIN
 `PAN_TIMEZONE`, `SPLUNK_HEC_INSECURE_SKIP_VERIFY` and `MDT_GNMIC_OUTPUT` (see `gnmic/otel_env.template`).
 The site of a dial-out switch is its hostname up to the first dash (`site1-sw01` gives `site1`); a hostname without
 a dash gets the site `default`.
+
+## Manager (preview)
+
+The monitor can hold the settings, show a diff of the rendered configs, apply them, keep the last 10 applies and roll
+back. Enable `./components/manager` in `kustomization.yaml` (with `otel` and `targets-consul` on), then:
+
+```bash
+kubectl -n mdt create secret generic mdt-admin --from-literal=token=$(openssl rand -hex 24)
+kubectl apply -k gnmic/k8s
+kubectl -n mdt port-forward svc/monitor 8080:8080
+```
+
+The writes need the token: `TOKEN=$(kubectl -n mdt get secret mdt-admin -o jsonpath='{.data.token}' | base64 -d)`.
+Without the Secret the writes return 503. Reads need no token.
+
+```bash
+curl -s localhost:8080/api/v1/settings > settings.yaml          # the applied settings (YAML)
+# edit settings.yaml, then the draft (YAML or JSON body; unknown fields and bad values return 400 with the field names)
+curl -s -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @settings.yaml localhost:8080/api/v1/draft
+curl -s localhost:8080/api/v1/diff                              # unified diff of the rendered configs
+curl -s -X POST -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/apply
+curl -s localhost:8080/api/v1/history                           # last 10 applies, newest first
+curl -s -X POST -H "Authorization: Bearer $TOKEN" localhost:8080/api/v1/rollback/3
+curl -s localhost:8080/api/v1/catalog                           # subscriptions and profiles
+```
+
+Apply writes the `mdt-gnmic-config` and `mdt-otel-config` ConfigMaps and restarts only the Deployments whose file
+changed. The draft lives in the monitor's memory: a monitor restart drops it (the applied settings stay).
+Collectors are the gnmic pods, found by the label `app=gnmic`.
 
 ## Regenerate and test
 

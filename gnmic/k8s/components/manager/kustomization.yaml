@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+# Manager (preview, ADR 0001 phase 2): the monitor keeps the settings in ConfigMaps, applies the rendered configs and
+# restarts the gnmic and otel Deployments. Needs components/otel and components/targets-consul: the patches below
+# target the otel-collector Deployment and gnmic loads mdt-consul.yaml, which targets-consul sets up. Enable it in
+# gnmic/k8s/kustomization.yaml's components: list, with the other two on.
+resources:
+  - rbac.yaml
+patches:
+  # The monitor: ServiceAccount token on, MANAGER=k8s, collectors from the gnmic pods.
+  - path: patches/monitor.yaml
+  # Mount the managed ConfigMaps instead of the generated gnmic-config and otel-config.
+  - path: patches/gnmic.yaml
+  - path: patches/gnmic-output.yaml
+  - path: patches/otel-collector.yaml

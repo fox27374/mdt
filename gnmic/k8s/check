@@ -102,6 +102,14 @@ else
   echo "check: python3 yaml not installed, YAML parse skipped"
 fi
 
+# The manager (components/manager) patches the otel-collector Deployment and gnmic loads mdt-consul.yaml, which needs
+# targets-consul. Enabled without them, the render fails or gnmic has no config; the check stops first.
+if grep -Fqx "  - ./components/manager" "$here/kustomization.yaml"; then
+  for dep in otel targets-consul; do
+    grep -Fqx "  - ./components/$dep" "$here/kustomization.yaml" || { echo "check: components/manager is on but components/$dep is off (kustomization.yaml)" >&2; exit 1; }
+  done
+fi
+
 if [[ "${SKIP_KUBECTL:-0}" == 1 ]]; then
   echo "check: SKIP_KUBECTL=1, kustomize render skipped"
   exit 0
@@ -116,11 +124,11 @@ count_named() {
 }
 expect() { [[ "$(count_named "$1" "$2" "$3")" == "$4" ]] || { echo "check: $5 ($2 $3 count != $4)" >&2; exit 1; }; }
 
-# render <name> <otel on|off> <targets netbox|consul>: copy the tree, set the root's component lines in the copy,
-# render it to $tmp/<name>.yaml. A temp kustomization that lists the root as a resource cannot merge the
+# render <name> <otel on|off> <targets netbox|consul> [manager on|off]: copy the tree, set the root's component lines in
+# the copy, render it to $tmp/<name>.yaml. A temp kustomization that lists the root as a resource cannot merge the
 # components' ConfigMaps, so the copy is rendered.
 render() {
-  local name="$1" otel="$2" targets="$3" k="$tmp/k8s/kustomization.yaml"
+  local name="$1" otel="$2" targets="$3" mgr="${4:-off}" k="$tmp/k8s/kustomization.yaml"
   rm -rf "$tmp/k8s" && cp -R "$here" "$tmp/k8s"
   if [[ "$otel" == off ]]; then
     sed "/^  - \.\/components\/otel\$/d" "$k" > "$k.new" && mv "$k.new" "$k"
@@ -130,14 +138,19 @@ render() {
     sed "s|^  # - \./components/targets-consul\$|  - ./components/targets-consul|" "$k" > "$k.new" && mv "$k.new" "$k"
     grep -Fqx "  - ./components/targets-consul" "$k" || { echo "check: root has no commented targets-consul line" >&2; exit 1; }
   fi
+  if [[ "$mgr" == on ]]; then
+    sed "s|^  # - \./components/manager\$|  - ./components/manager|" "$k" > "$k.new" && mv "$k.new" "$k"
+    grep -Fqx "  - ./components/manager" "$k" || { echo "check: root has no commented manager line" >&2; exit 1; }
+  fi
   kubectl kustomize "$tmp/k8s" > "$tmp/$name.yaml"
-  echo "rendered root: $name (otel $otel, targets $targets)"
+  echo "rendered root: $name (otel $otel, targets $targets, manager $mgr)"
 }
 
 render netbox-otel on netbox
 render netbox-plain off netbox
 render consul-otel on consul
 render consul-plain off consul
+render manager-otel on consul on
 
 for name in netbox-otel netbox-plain consul-otel consul-plain; do
   r="$tmp/$name.yaml"
@@ -180,7 +193,7 @@ done
 
 # Workloads (awk, stdlib only): every container of every Deployment has a memory limit, both probes and a pinned
 # image tag (kustomize sorts keys, so container keys sit at a fixed indent); gnmic has its PodDisruptionBudget.
-for name in netbox-otel netbox-plain consul-otel consul-plain; do
+for name in netbox-otel netbox-plain consul-otel consul-plain manager-otel; do
   r="$tmp/$name.yaml"
   expect "$r" PodDisruptionBudget gnmic 1 "$name pdb"
   awk -v r="$name" '
@@ -212,7 +225,7 @@ done
 
 # Version label (awk, stdlib only): every Deployment carries app.kubernetes.io/version on metadata.labels and on
 # spec.template.metadata.labels, and nothing under spec.selector. Keys are tracked by indent (kustomize output).
-for name in netbox-otel netbox-plain consul-otel consul-plain; do
+for name in netbox-otel netbox-plain consul-otel consul-plain manager-otel; do
   r="$tmp/$name.yaml"
   awk -v pver="$pver" -v r="$name" '
     function flush() {
@@ -241,4 +254,61 @@ for name in netbox-otel netbox-plain consul-otel consul-plain; do
     END { flush(); exit fail }
   ' "$r" || { echo "check: $name: Deployment version label wrong or present in a selector (run scripts/bump-version)" >&2; exit 1; }
 done
+# Manager (awk, stdlib only). Without the component the base is unchanged: no RBAC, no MANAGER env, no managed
+# ConfigMap mounts, and the ServiceAccount token stays off. With it: the Role lists exactly the rules of rbac.yaml
+# (the admin Secret by name only), the monitor gets its token, MANAGER and the gnmic pod selector, and the
+# Deployments mount the managed ConfigMaps.
+# mount_list <file>: "<deployment> <configMap name>" for each Deployment volume with a configMap (consul excluded).
+mount_list() {
+  awk '
+    /^---$/ { kind=""; dn=""; m=0; cm=0 }
+    /^kind: / { kind=$2 }
+    /^metadata:/ { m=1; next }
+    m && /^  name: / { dn=$2; m=0 }
+    /configMap:$/ { cm=1; next }
+    cm && /^ +name: / { if (kind=="Deployment" && dn!="consul") print dn, $2; cm=0 }
+  ' "$1" | sort
+}
+# role_rules <file>: one line per rule of the Role monitor-manager: resources, resourceNames and verbs.
+role_rules() {
+  awk '
+    function flush() { if (res != "") print "res=" res " names=" names " verbs=" verbs; res=""; names=""; verbs=""; sec="" }
+    /^kind: / { inrole = ($2 == "Role") }
+    /^---$/ { if (inrole) flush(); inrole = 0 }
+    inrole && /^- apiGroups:/ { flush() }
+    inrole && /^  resources:$/ { sec = "res"; next }
+    inrole && /^  resourceNames:$/ { sec = "names"; next }
+    inrole && /^  verbs:$/ { sec = "verbs"; next }
+    inrole && /^  - / {
+      v = substr($0, 5)
+      if (sec == "res") res = res v ","
+      else if (sec == "names") names = names v ","
+      else if (sec == "verbs") verbs = verbs v ","
+    }
+    END { if (inrole) flush() }
+  ' "$1"
+}
+for name in netbox-otel netbox-plain consul-otel consul-plain; do
+  r="$tmp/$name.yaml"
+  expect "$r" Role monitor-manager 0 "$name without manager"
+  expect "$r" RoleBinding monitor-manager 0 "$name without manager"
+  if grep -Fq "name: MANAGER" "$r" || grep -Fq "name: mdt-gnmic-config" "$r"; then echo "check: $name has manager settings" >&2; exit 1; fi
+  if grep -Fq "automountServiceAccountToken: true" "$r"; then echo "check: $name mounts a ServiceAccount token" >&2; exit 1; fi
+done
+
+m="$tmp/manager-otel.yaml"
+expect "$m" Role monitor-manager 1 "manager role"
+expect "$m" RoleBinding monitor-manager 1 "manager rolebinding"
+want_rules=$'res=configmaps, names= verbs=get,list,create,update,patch,\nres=secrets, names=mdt-admin, verbs=get,\nres=pods, names= verbs=list,\nres=deployments, names= verbs=get,patch,'
+[[ "$(role_rules "$m")" == "$want_rules" ]] || { echo "check: manager Role rules differ from rbac.yaml:" >&2; role_rules "$m" >&2; exit 1; }
+grep -Fq "kind: ServiceAccount" "$m" && awk '/^kind: RoleBinding$/{rb=1} rb && /^  name: monitor$/{ok=1} /^---$/{rb=0} END{exit !ok}' "$m" || { echo "check: manager RoleBinding has no subject monitor" >&2; exit 1; }
+grep -Eq "^ +- /app/config/mdt-consul.yaml\$" "$m" || { echo "check: manager gnmic args do not load mdt-consul.yaml" >&2; exit 1; }
+want_mounts=$'gnmic mdt-gnmic-config\ngnmic-output mdt-gnmic-config\nmonitor mdt-gnmic-config\notel-collector mdt-otel-config'
+[[ "$(mount_list "$m")" == "$want_mounts" ]] || { echo "check: manager mounts differ:" >&2; mount_list "$m" >&2; exit 1; }
+grep -Fq "value: k8s" "$m" && grep -A1 "name: MANAGER\$" "$m" | grep -Fq "value: k8s" || { echo "check: manager has no MANAGER=k8s" >&2; exit 1; }
+grep -A1 "name: COLLECTORS_K8S_SELECTOR\$" "$m" | grep -Fq "value: app=gnmic" || { echo "check: manager has no COLLECTORS_K8S_SELECTOR=app=gnmic" >&2; exit 1; }
+grep -A1 "name: MDT_CONFIG\$" "$m" | grep -Fq "value: /app/config/mdt-consul.yaml" || { echo "check: manager MDT_CONFIG is not mdt-consul.yaml" >&2; exit 1; }
+[[ "$(grep -c "automountServiceAccountToken: true" "$m")" == 1 ]] || { echo "check: manager monitor does not mount its token" >&2; exit 1; }
+echo "check: manager variant ok"
+
 echo "check: ok"

@@ -180,7 +180,7 @@ func TestRunAPISuccess(t *testing.T) {
 	defer cancel()
 
 	// Run for one poll cycle
-	go RunAPI(ctx, st, []Collector{col}, 50*time.Millisecond)
+	go RunAPI(ctx, st, staticCollectors([]Collector{col}), 50*time.Millisecond)
 
 	// Wait for the first poll
 	time.Sleep(100 * time.Millisecond)
@@ -230,7 +230,7 @@ func TestRunAPIError(t *testing.T) {
 	defer cancel()
 
 	// Run for one poll cycle
-	go RunAPI(ctx, st, []Collector{col}, 50*time.Millisecond)
+	go RunAPI(ctx, st, staticCollectors([]Collector{col}), 50*time.Millisecond)
 
 	// Wait for the first poll
 	time.Sleep(100 * time.Millisecond)
@@ -279,7 +279,7 @@ func TestRunAPIMultiplePollsAndCancel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
 
-	RunAPI(ctx, st, []Collector{col}, 50*time.Millisecond)
+	RunAPI(ctx, st, staticCollectors([]Collector{col}), 50*time.Millisecond)
 
 	// Should have been called multiple times (immediate + at least 2 intervals within the timeout)
 	if callCount < 2 {
