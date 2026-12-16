@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set the project version everywhere it is written: root VERSION, gnmic/monitor/VERSION (go:embed copy),
-# the kustomize label and the compose label. Does not commit or tag.
+# the kustomize label, the compose label and the monitor image tag in gnmic/k8s/monitor.yaml. Does not commit or tag.
 # Usage: scripts/bump-version X.Y.Z
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -15,6 +15,7 @@ cp VERSION gnmic/monitor/VERSION
 # Both files are plain text; perl -pi works the same on macOS and Linux (unlike sed -i).
 perl -pi -e 's/(app\.kubernetes\.io\/version: ")[^"]*(")/${1}'"$v"'${2}/' gnmic/k8s/kustomization.yaml
 perl -pi -e 's/(io\.mdt\.version: ")[^"]*(")/${1}'"$v"'${2}/' gnmic/compose.yaml
+perl -pi -e 's/(ghcr\.io\/fox27374\/mdt-monitor:)[^\s"]*/${1}'"$v"'/' gnmic/k8s/monitor.yaml
 
 echo "bumped to $v:"
-printf '  %s\n' VERSION gnmic/monitor/VERSION gnmic/k8s/kustomization.yaml gnmic/compose.yaml
+printf '  %s\n' VERSION gnmic/monitor/VERSION gnmic/k8s/kustomization.yaml gnmic/k8s/monitor.yaml gnmic/compose.yaml

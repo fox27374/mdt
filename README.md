@@ -194,6 +194,19 @@ it must allow hostPort 57000 and 514.
 
 Details: [gnmic/k8s/README.md](gnmic/k8s/README.md).
 
+#### Monitor on Kubernetes
+
+The `monitor` Deployment runs in the `mdt` namespace from `ghcr.io/fox27374/mdt-monitor:<version>`, built by GitHub
+Actions on each `v*` tag. It is a ClusterIP Service on port 8080, so open the UI with a port-forward:
+
+```bash
+kubectl -n mdt port-forward svc/monitor 8080:8080   # then http://localhost:8080
+```
+
+The Kubernetes manifest leaves the podman-only settings (`LOCAL_HOST_NAME`, `HOSTS`, `CONTAINER_EXPORTERS`) unset, so
+the monitor shows no host or container rows there. The gnmic collector checks are off (`COLLECTORS` is empty) because the
+gnmic pods have random names.
+
 ### 6. Without the bundled OTel collector
 
 An existing collector (for example one in the cluster) replaces `otel-collector`. Load the ready-made add-on
@@ -543,7 +556,7 @@ Inside the compose network it serves the health check on `:13133` and its own Pr
 
 ## Monitoring
 
-The `monitor` service provides a web UI and JSON API for inspecting the health and status of the entire MDT pipeline. Access it at <http://localhost:8080> or query the JSON API at `/api/status`.
+The `monitor` service provides a web UI and JSON API for inspecting the health and status of the entire MDT pipeline. Access it at <http://localhost:8080> or query the JSON API at `/api/status`. On Kubernetes, see [Monitor on Kubernetes](#monitor-on-kubernetes).
 
 ![Monitor pipeline view](docs/screenshots/monitor.png)
 
@@ -571,7 +584,7 @@ The monitor reads these environment variables; defaults shown are used if unset:
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `LISTEN` | `:8080` | HTTP listen address |
-| `COLLECTORS` | `gnmic-1=http://gnmic-1:8800,gnmic-2=http://gnmic-2:8800` | Comma-separated list of collectors and their APIs |
+| `COLLECTORS` | `gnmic-1=http://gnmic-1:8800,gnmic-2=http://gnmic-2:8800` | Comma-separated list of collectors and their APIs. Set to empty to skip the collector checks (Kubernetes) |
 | `NATS_URL` | `nats://nats:4222` | NATS server URL |
 | `NATS_SUBJECT` | `mdt` | NATS subject being consumed |
 | `NATS_MON_URL` | `http://nats:8222` | NATS monitoring API URL |
@@ -580,9 +593,9 @@ The monitor reads these environment variables; defaults shown are used if unset:
 | `OUTPUT_URL` | `http://gnmic-output:9273/metrics` | gnmic-output metrics endpoint |
 | `MDT_CONFIG` | `/app/config/mdt.yaml` | Path to gnmic collector configuration |
 | `POLL_INTERVAL` | `15s` | How often to query components for status updates |
-| `LOCAL_HOST_NAME` | `docker-host` | Display name of the local host; used in the default `HOSTS` and `CONTAINER_EXPORTERS`. Compose sets it from `MONITOR_HOST_NAME` |
+| `LOCAL_HOST_NAME` | (empty) | Display name of the local host; the podman defaults for `HOSTS` and `CONTAINER_EXPORTERS` apply only when it is set. Compose sets it from `MONITOR_HOST_NAME` (default `docker-host`) |
 | `LOCAL_CONTAINER_EXPORTER` | (empty) | Set to any non-empty value to default `CONTAINER_EXPORTERS` to the local podman-exporter on port 9882 (compose.yaml sets it) |
-| `HOSTS` | `<LOCAL_HOST_NAME>=http://host.containers.internal:9100` | Comma-separated list of hosts to monitor; format: `name=http://host:9100,...` |
+| `HOSTS` | `<LOCAL_HOST_NAME>=http://host.containers.internal:9100` (only with `LOCAL_HOST_NAME`) | Comma-separated list of hosts to monitor; format: `name=http://host:9100,...` |
 | `OTEL_HEALTH_URL` | `http://otel-collector:13133/` | OpenTelemetry collector health_check endpoint. Set to empty to skip this check |
 | `OTEL_METRICS_URL` | `http://otel-collector:8888/metrics` | OpenTelemetry collector self-telemetry (Prometheus). Set to empty to skip this check. Both empty turns the collector check and the System tab panel off |
 | `OTEL_FAIL_PCT` | `1` | Export failure threshold (%): failed / (sent + failed) metric points since the previous poll. At or above, the collector is not OK |
@@ -726,7 +739,7 @@ the edited view into the repo, delete it on the host, then deploy.
 
 ## Versioning
 
-- One SemVer number lives in [`VERSION`](VERSION). The monitor UI header, the gnmic monitor copy (`gnmic/monitor/VERSION`), the kustomize label `app.kubernetes.io/version` and the compose label `io.mdt.version` all carry it; `gnmic/k8s/check` fails when they differ.
+- One SemVer number lives in [`VERSION`](VERSION). The monitor UI header, the gnmic monitor copy (`gnmic/monitor/VERSION`), the kustomize label `app.kubernetes.io/version`, the compose label `io.mdt.version` and the monitor image tag in `gnmic/k8s/monitor.yaml` all carry it; `gnmic/k8s/check` fails when they differ.
 - Every PR that changes what gets deployed bumps it: `scripts/bump-version X.Y.Z`. Patch for a fix, minor for a feature, major for a breaking change. Docs-only PRs do not bump.
 - After merge, tag the commit `vX.Y.Z` and publish a GitHub release.
 - See the running version:
@@ -742,15 +755,15 @@ the edited view into the repo, delete it on the host, then deploy.
 | 9273 | gnmic-output | Prometheus `/metrics` endpoint |
 | 57000 | otel-collector | Device telemetry (`yang_grpc`) |
 | 9464 | otel-collector | Prometheus `/metrics` for device dial-out data (`yang_grpc`); dial-in data is on 9273 |
-| 13133 | otel-collector | Health check (internal to the compose network) |
-| 8888 | otel-collector | Collector self-telemetry, `/metrics` (internal) |
+| 13133 | otel-collector | Health check (internal to the compose network; Kubernetes: Service port for the monitor) |
+| 8888 | otel-collector | Collector self-telemetry, `/metrics` (internal; Kubernetes: Service port for the monitor) |
 | 9100 | node-exporter | Host metrics endpoint |
 | 9882 | podman-exporter | Container metrics endpoint |
 | 4222 | NATS | Message bus (published only by `compose.debug.yaml`) |
 | 8500 | Consul | HTTP API / UI (published only by `compose.debug.yaml`) |
 | 8600/udp | Consul | DNS (published only by `compose.debug.yaml`) |
 | 8800 | gnmic | Clustering API (internal) |
-| 8080 | monitor | Monitor web UI and `/api/status` |
+| 8080 | monitor | Monitor web UI and `/api/status` (Kubernetes: ClusterIP Service `monitor`, use port-forward) |
 | 57400 | targets | gNMI dial-in port on switches |
 | 9339 | targets | gNMI dial-in port on Palo Alto firewalls |
 

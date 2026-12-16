@@ -7,6 +7,7 @@ resources:
   - gnmic.yaml
   - gnmic-output.yaml
   - gnmic-pdb.yaml
+  - monitor.yaml
 replicas:
   # Number of gnmic collector pods (the gnmic Deployment).
   - name: gnmic
@@ -28,6 +29,6 @@ components:
 # Project version (root VERSION); scripts/bump-version rewrites it. Not in selectors, so a bump does not touch immutable Deployment selectors.
 labels:
   - pairs:
-      app.kubernetes.io/version: "2.3.0"
+      app.kubernetes.io/version: "2.4.0"
     includeSelectors: false
     includeTemplates: true

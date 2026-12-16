@@ -42,6 +42,9 @@ spec:
             - name: health
               containerPort: 13133
               protocol: TCP
+            - name: telemetry
+              containerPort: 8888
+              protocol: TCP
           # The otel memory_limiter takes 80% of the memory limit.
           resources:
             requests:
@@ -85,3 +88,10 @@ spec:
     - name: metrics
       port: 9464
       targetPort: metrics
+    # Read by the monitor (OTEL_HEALTH_URL, OTEL_METRICS_URL).
+    - name: health
+      port: 13133
+      targetPort: health
+    - name: telemetry
+      port: 8888
+      targetPort: telemetry

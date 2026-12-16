@@ -20,23 +20,30 @@ func env(key, def string) string {
 	return def
 }
 
-// defaultHostSpecs returns the HOSTS and CONTAINER_EXPORTERS values. The local host name comes from
-// LOCAL_HOST_NAME (default "docker-host"). Explicit values win. CONTAINER_EXPORTERS defaults to the local
-// podman-exporter only when LOCAL_CONTAINER_EXPORTER is set (compose.yaml sets it; nested compose defaults do not parse).
+// defaultHostSpecs returns the HOSTS and CONTAINER_EXPORTERS values. The podman defaults need LOCAL_HOST_NAME
+// (compose.yaml sets it; the k8s manifest does not, so there the empty values skip the host and container checks).
+// Explicit values win. CONTAINER_EXPORTERS defaults to the local podman-exporter only when LOCAL_CONTAINER_EXPORTER
+// is set (compose.yaml sets it; nested compose defaults do not parse).
 func defaultHostSpecs(get func(string) string) (hosts, containerExporters string) {
-	name := "docker-host"
-	if v := get("LOCAL_HOST_NAME"); v != "" {
-		name = v
-	}
 	hosts = get("HOSTS")
+	containerExporters = get("CONTAINER_EXPORTERS")
+	name := get("LOCAL_HOST_NAME")
+	if name == "" {
+		return hosts, containerExporters
+	}
 	if hosts == "" {
 		hosts = name + "=http://host.containers.internal:9100"
 	}
-	containerExporters = get("CONTAINER_EXPORTERS")
 	if containerExporters == "" && get("LOCAL_CONTAINER_EXPORTER") != "" {
 		containerExporters = name + "=http://host.containers.internal:9882"
 	}
 	return hosts, containerExporters
+}
+
+// collectorSpecs returns the COLLECTORS value. Unset takes the compose default; set to "" means no gnmic collectors
+// (k8s: the gnmic pods have random names, so there is no fixed list).
+func collectorSpecs(lookup func(key string) (string, bool)) string {
+	return otelURL(lookup, "COLLECTORS", "gnmic-1=http://gnmic-1:8800,gnmic-2=http://gnmic-2:8800")
 }
 
 // otelURLs returns the collector health and metrics URLs. A variable that is not set takes its compose
@@ -66,7 +73,7 @@ func statusHandler(st *Store) http.HandlerFunc {
 func main() {
 	// Read environment variables
 	listen := env("LISTEN", ":8080")
-	collectorsStr := env("COLLECTORS", "gnmic-1=http://gnmic-1:8800,gnmic-2=http://gnmic-2:8800")
+	collectorsStr := collectorSpecs(os.LookupEnv)
 	natsURL := env("NATS_URL", "nats://nats:4222")
 	natsSubject := env("NATS_SUBJECT", "mdt")
 	natsMonURL := env("NATS_MON_URL", "http://nats:8222")
@@ -80,9 +87,13 @@ func main() {
 	containerIncludeStr := env("CONTAINER_INCLUDE", "")
 
 	// Parse collectors
-	cols, err := ParseCollectors(collectorsStr)
-	if err != nil {
-		log.Fatalf("parse collectors: %v", err)
+	var cols []Collector
+	if collectorsStr != "" {
+		var err error
+		cols, err = ParseCollectors(collectorsStr)
+		if err != nil {
+			log.Fatalf("parse collectors: %v", err)
+		}
 	}
 
 	// Parse poll interval

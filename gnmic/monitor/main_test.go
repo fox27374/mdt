@@ -217,7 +217,8 @@ func TestDefaultHostSpecs(t *testing.T) {
 		wantHosts      string
 		wantContainers string
 	}{
-		{"nothing set", nil, "docker-host=http://host.containers.internal:9100", ""},
+		{"nothing set (k8s)", nil, "", ""},
+		{"k8s: explicit hosts without local name", map[string]string{"HOSTS": "n1=http://n1:9100"}, "n1=http://n1:9100", ""},
 		{"local name", map[string]string{"LOCAL_HOST_NAME": "myhost"}, "myhost=http://host.containers.internal:9100", ""},
 		{"compose container default", map[string]string{"LOCAL_HOST_NAME": "myhost", "LOCAL_CONTAINER_EXPORTER": "1"}, "myhost=http://host.containers.internal:9100", "myhost=http://host.containers.internal:9882"},
 		{"explicit values win", map[string]string{"LOCAL_HOST_NAME": "myhost", "LOCAL_CONTAINER_EXPORTER": "1", "HOSTS": "x=http://x:9100", "CONTAINER_EXPORTERS": "x=http://x:9882"}, "x=http://x:9100", "x=http://x:9882"},
@@ -227,6 +228,28 @@ func TestDefaultHostSpecs(t *testing.T) {
 			h, c := defaultHostSpecs(mk(tt.env))
 			if h != tt.wantHosts || c != tt.wantContainers {
 				t.Errorf("got (%q, %q), want (%q, %q)", h, c, tt.wantHosts, tt.wantContainers)
+			}
+		})
+	}
+}
+
+func TestCollectorSpecs(t *testing.T) {
+	mk := func(kv map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) { v, ok := kv[k]; return v, ok }
+	}
+	tests := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"unset takes compose default", nil, "gnmic-1=http://gnmic-1:8800,gnmic-2=http://gnmic-2:8800"},
+		{"explicit value", map[string]string{"COLLECTORS": "a=http://a:8800"}, "a=http://a:8800"},
+		{"set empty turns gnmic checks off (k8s)", map[string]string{"COLLECTORS": ""}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := collectorSpecs(mk(tt.env)); got != tt.want {
+				t.Errorf("collectorSpecs() = %q, want %q", got, tt.want)
 			}
 		})
 	}

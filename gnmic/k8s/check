@@ -69,13 +69,14 @@ for name, *lists in pipes:
 print("otel-addon ok: %d components, %d pipelines" % (len(defined), len(pipes)))
 PYEOF
 
-# Project version: root VERSION (SemVer) is the source. The monitor copy, the kustomize label and the compose label
-# must equal it; scripts/bump-version writes all four.
+# Project version: root VERSION (SemVer) is the source. The monitor copy, the kustomize label, the compose label and
+# the monitor image tag must equal it; scripts/bump-version writes all five.
 pver="$(< "$here/../../VERSION")"
 [[ "$pver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "check: root VERSION '$pver' is not SemVer X.Y.Z" >&2; exit 1; }
 for pair in "gnmic/monitor/VERSION|$(< "$here/../monitor/VERSION")" \
   "gnmic/k8s/kustomization.yaml|$(sed -n 's/^ *app\.kubernetes\.io\/version: "\([^"]*\)"$/\1/p' "$here/kustomization.yaml")" \
-  "gnmic/compose.yaml|$(sed -n 's/^ *io\.mdt\.version: "\([^"]*\)"$/\1/p' "$here/../compose.yaml")"; do
+  "gnmic/compose.yaml|$(sed -n 's/^ *io\.mdt\.version: "\([^"]*\)"$/\1/p' "$here/../compose.yaml")" \
+  "gnmic/k8s/monitor.yaml|$(sed -n 's/^ *image: ghcr\.io\/fox27374\/mdt-monitor:\([^ ]*\)$/\1/p' "$here/monitor.yaml")"; do
   f="${pair%%|*}"; got="${pair#*|}"
   [[ "$got" == "$pver" ]] || { echo "check: $f has version '$got', root VERSION is '$pver' (run scripts/bump-version $pver)" >&2; exit 1; }
 done
@@ -153,6 +154,9 @@ for name in netbox-otel netbox-plain consul-otel consul-plain; do
   expect "$r" Deployment gnmic 1 "$name gnmic"
   expect "$r" StatefulSet gnmic 0 "$name gnmic"
   expect "$r" Service gnmic 0 "$name gnmic"
+  expect "$r" Deployment monitor 1 "$name monitor"
+  expect "$r" Service monitor 1 "$name monitor"
+  grep -Fq "image: ghcr.io/fox27374/mdt-monitor:$pver" "$r" || { echo "check: $name monitor image is not mdt-monitor:$pver" >&2; exit 1; }
   awk '/^---$/{k=""; n=""; m=0} /^kind: /{k=$2} /^metadata:/{m=1; next} m && /^  name: /{n=$2; m=0} /^  replicas: 2$/ && k=="Deployment" && n=="gnmic"{ok=1} END{exit !ok}' "$r" \
     || { echo "check: $name has no Deployment gnmic with replicas 2" >&2; exit 1; }
   case "$name" in

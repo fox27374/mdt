@@ -1,0 +1,91 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: monitor
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: monitor
+  template:
+    metadata:
+      labels:
+        app: monitor
+    spec:
+      serviceAccountName: monitor
+      # Phase 2 adds RBAC to this ServiceAccount and mounts its token; until then the pod does not need it.
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: monitor
+          # Built from gnmic/monitor/Containerfile by .github/workflows; scripts/bump-version rewrites the tag.
+          image: ghcr.io/fox27374/mdt-monitor:2.4.0
+          env:
+            # Service names in this namespace. Podman-only checks (HOSTS, CONTAINER_EXPORTERS, LOCAL_HOST_NAME)
+            # stay unset, so they are skipped.
+            - name: CONSUL_URL
+              value: "http://consul:8500"
+            - name: NATS_URL
+              value: "nats://nats:4222"
+            - name: NATS_MON_URL
+              value: "http://nats:8222"
+            - name: OUTPUT_URL
+              value: "http://gnmic-output:9273/metrics"
+            - name: OTEL_HEALTH_URL
+              value: "http://otel-collector:13133/"
+            - name: OTEL_METRICS_URL
+              value: "http://otel-collector:8888/metrics"
+            # Empty: the gnmic pods have random names, so there is no fixed collector list.
+            - name: COLLECTORS
+              value: ""
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+      volumes:
+        - name: config
+          configMap:
+            name: gnmic-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monitor
+spec:
+  selector:
+    app: monitor
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
