@@ -247,13 +247,13 @@ func splitKey(key string) []string {
 // timeout per request) until ctx is done, and after each round calls st.SetIssues("metrics", all)
 // with the issues of all collectors that were scraped successfully in THIS round plus nothing for failed
 // ones (an unreachable collector contributes no issues; the API poller already reports it as down).
-func RunMetrics(ctx context.Context, st *Store, cols []Collector, every time.Duration) {
+func RunMetrics(ctx context.Context, st *Store, cols func() []Collector, every time.Duration) {
 	tr := newFailTracker()
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 
 	// Scrape immediately first
-	scrapeMetrics(st, cols, tr)
+	scrapeMetrics(st, cols(), tr)
 
 	// Then scrape at the interval
 	for {
@@ -261,7 +261,7 @@ func RunMetrics(ctx context.Context, st *Store, cols []Collector, every time.Dur
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			scrapeMetrics(st, cols, tr)
+			scrapeMetrics(st, cols(), tr)
 		}
 	}
 }

@@ -1,0 +1,254 @@
+package apply
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"gnmic-monitor/catalog"
+	"gnmic-monitor/kube"
+	"gnmic-monitor/settings"
+)
+
+// fakeCluster keeps the ConfigMaps and Secrets in memory and records the Deployment restarts.
+type fakeCluster struct {
+	cms      map[string]*kube.ConfigMap
+	secrets  map[string]*kube.Secret
+	restarts []string
+}
+
+func newFakeCluster() *fakeCluster {
+	return &fakeCluster{cms: map[string]*kube.ConfigMap{}, secrets: map[string]*kube.Secret{}}
+}
+
+func (f *fakeCluster) GetConfigMap(_ context.Context, name string) (*kube.ConfigMap, error) {
+	cm, ok := f.cms[name]
+	if !ok {
+		return nil, kube.ErrNotFound
+	}
+	return cm, nil
+}
+
+func (f *fakeCluster) CreateConfigMap(_ context.Context, cm *kube.ConfigMap) error {
+	if _, ok := f.cms[cm.Metadata.Name]; ok {
+		return errors.New("already exists")
+	}
+	f.cms[cm.Metadata.Name] = cm
+	return nil
+}
+
+func (f *fakeCluster) UpdateConfigMap(_ context.Context, cm *kube.ConfigMap) error {
+	if _, ok := f.cms[cm.Metadata.Name]; !ok {
+		return kube.ErrNotFound
+	}
+	f.cms[cm.Metadata.Name] = cm
+	return nil
+}
+
+func (f *fakeCluster) GetSecret(_ context.Context, name string) (*kube.Secret, error) {
+	s, ok := f.secrets[name]
+	if !ok {
+		return nil, kube.ErrNotFound
+	}
+	return s, nil
+}
+
+func (f *fakeCluster) RestartDeployment(_ context.Context, name string, _ time.Time) error {
+	f.restarts = append(f.restarts, name)
+	return nil
+}
+
+func newTestManager(t *testing.T) (*Manager, *fakeCluster) {
+	t.Helper()
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeCluster()
+	m := New(f, cat)
+	if err := m.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return m, f
+}
+
+// drop returns the default settings with the last subscription of one profile removed.
+func drop(t *testing.T) settings.Settings {
+	t.Helper()
+	s := settings.Default()
+	for name, p := range s.Profiles {
+		if len(p.Subscriptions) < 2 {
+			continue
+		}
+		p.Subscriptions = p.Subscriptions[:len(p.Subscriptions)-1]
+		s.Profiles[name] = p
+		return s
+	}
+	t.Fatal("no profile with two subscriptions in the defaults")
+	return s
+}
+
+func TestInitCreatesSettingsAndConfigs(t *testing.T) {
+	m, f := newTestManager(t)
+	for _, name := range []string{settingsMap, gnmicMap, otelMap} {
+		if _, ok := f.cms[name]; !ok {
+			t.Errorf("ConfigMap %s not created", name)
+		}
+	}
+	if _, ok := f.cms[historyMap]; ok {
+		t.Error("history created at start; it should start with the first apply")
+	}
+	cur, err := m.Current(context.Background())
+	if err != nil || cur.Site != settings.Default().Site {
+		t.Errorf("current = %+v, %v", cur, err)
+	}
+	// A second start keeps what is there.
+	f.cms[settingsMap].Data[settingsKey] = strings.Replace(f.cms[settingsMap].Data[settingsKey], "site: default", "site: keep", 1)
+	if err := m.Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if cur, _ := m.Current(context.Background()); cur.Site != "keep" {
+		t.Errorf("second Init overwrote the settings: site %q", cur.Site)
+	}
+}
+
+func TestApplyWithoutDraft(t *testing.T) {
+	m, _ := newTestManager(t)
+	if _, err := m.Apply(context.Background(), "test"); !errors.Is(err, ErrNoDraft) {
+		t.Errorf("err = %v, want ErrNoDraft", err)
+	}
+}
+
+func TestSetDraftNamesInvalidField(t *testing.T) {
+	m, _ := newTestManager(t)
+	s := settings.Default()
+	s.Site = "BAD SITE"
+	err := m.SetDraft(s)
+	if err == nil || !strings.Contains(err.Error(), "site:") {
+		t.Errorf("err = %v, want a site error", err)
+	}
+}
+
+func TestDiffAndApplyRestartsOnlyChanged(t *testing.T) {
+	ctx := context.Background()
+	m, f := newTestManager(t)
+	if d, err := m.Diff(ctx); err != nil || d != "" {
+		t.Fatalf("diff without draft = %q, %v", d, err)
+	}
+
+	// Dropping a subscription changes the gnmic config only.
+	if err := m.SetDraft(drop(t)); err != nil {
+		t.Fatal(err)
+	}
+	d, err := m.Diff(ctx)
+	if err != nil || !strings.Contains(d, "--- deployed/mdt-consul.yaml") || strings.Contains(d, "output.yaml") {
+		t.Errorf("diff = %q, %v; want only mdt-consul.yaml", d, err)
+	}
+	if !strings.Contains(d, "\n-") {
+		t.Errorf("diff has no removed line: %q", d)
+	}
+	e, err := m.Apply(ctx, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.restarts, []string{"gnmic"}) {
+		t.Errorf("restarts = %v, want [gnmic]", f.restarts)
+	}
+	if e.ID != 1 || e.Who != "test" || e.Summary != "draft: changed mdt-consul.yaml" {
+		t.Errorf("entry = %+v", e)
+	}
+	if _, err := m.Apply(ctx, "test"); !errors.Is(err, ErrNoDraft) {
+		t.Errorf("second apply: %v, want ErrNoDraft (the draft is cleared)", err)
+	}
+
+	// An otel setting changes config.yaml only.
+	f.restarts = nil
+	s, err := m.Current(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Otel.Indexes.Metrics = "other_metrics"
+	if err := m.SetDraft(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Apply(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.restarts, []string{"otel-collector"}) {
+		t.Errorf("restarts = %v, want [otel-collector]", f.restarts)
+	}
+}
+
+func TestHistoryKeepsLastTen(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager(t)
+	for i := 0; i < 12; i++ {
+		s := settings.Default()
+		s.Site = fmt.Sprintf("site%d", i)
+		if err := m.SetDraft(s); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Apply(ctx, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hist, err := m.History(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hist) != historyKeep || hist[0].ID != 12 || hist[len(hist)-1].ID != 3 {
+		t.Fatalf("history ids: got %d entries, newest %d", len(hist), hist[0].ID)
+	}
+	if hist[0].Settings.Site != "" {
+		t.Error("History must not return the settings")
+	}
+}
+
+func TestRollbackAppliesOldVersion(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager(t)
+	s := settings.Default()
+	s.Site = "first"
+	if err := m.SetDraft(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Apply(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	s.Site = "second"
+	if err := m.SetDraft(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Apply(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	e, err := m.Rollback(ctx, 1, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != 3 || !strings.HasPrefix(e.Summary, "rollback to 1: ") {
+		t.Errorf("rollback entry = %+v", e)
+	}
+	if cur, _ := m.Current(ctx); cur.Site != "first" {
+		t.Errorf("site after rollback = %q, want first", cur.Site)
+	}
+	if _, err := m.Rollback(ctx, 99, "test"); !errors.Is(err, ErrNoVersion) {
+		t.Errorf("rollback 99: %v, want ErrNoVersion", err)
+	}
+}
+
+func TestAdminToken(t *testing.T) {
+	ctx := context.Background()
+	m, f := newTestManager(t)
+	if _, err := m.AdminToken(ctx); !errors.Is(err, ErrNoToken) {
+		t.Errorf("no secret: %v, want ErrNoToken", err)
+	}
+	f.secrets[adminSecret] = &kube.Secret{Data: map[string][]byte{adminTokenKey: []byte("t0k")}}
+	if tok, err := m.AdminToken(ctx); err != nil || tok != "t0k" {
+		t.Errorf("token = %q, %v", tok, err)
+	}
+}

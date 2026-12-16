@@ -13,11 +13,11 @@ import (
 
 // InfraConfig holds the configuration for infrastructure health checks.
 type InfraConfig struct {
-	ConsulURL  string      // "http://consul:8500"
-	NATSMonURL string      // "http://nats:8222"
-	OutputURL  string      // "http://gnmic-output:9273/metrics"
-	Collectors []Collector // expected collector instances, e.g. gnmic-1, gnmic-2
-	LockPrefix string      // Consul KV prefix of the target locks, e.g. "gnmic/mdt/targets/"
+	ConsulURL  string             // "http://consul:8500"
+	NATSMonURL string             // "http://nats:8222"
+	OutputURL  string             // "http://gnmic-output:9273/metrics"
+	Collectors func() []Collector // expected collector instances, e.g. gnmic-1, gnmic-2; read on every run
+	LockPrefix string             // Consul KV prefix of the target locks, e.g. "gnmic/mdt/targets/"
 }
 
 // natsPrev remembers the previous /varz sample to compute a message rate.
@@ -314,7 +314,7 @@ func runInfraChecks(ctx context.Context, st *Store, hc *http.Client, cfg InfraCo
 	now := time.Now()
 
 	// Check Consul
-	consulResult := checkConsul(ctx, hc, cfg.ConsulURL, cfg.Collectors)
+	consulResult := checkConsul(ctx, hc, cfg.ConsulURL, cfg.Collectors())
 	st.SetComponent(consulResult)
 
 	// Lock holders decide each target's owner (Store.Snapshot)

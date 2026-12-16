@@ -248,7 +248,7 @@ gnmic_target_connection_state{name="sw1"} 4
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	go RunMetrics(ctx, st, cols, 100*time.Millisecond)
+	go RunMetrics(ctx, st, staticCollectors(cols), 100*time.Millisecond)
 
 	// Wait for first scrape to complete
 	time.Sleep(200 * time.Millisecond)

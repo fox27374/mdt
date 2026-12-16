@@ -142,12 +142,12 @@ func parseInterval(val interface{}) time.Duration {
 //  success: st.SetConfig(c.Name, targets) and st.SetComponent(Component{Name: "collector " + c.Name, OK: true, Detail: "<n> targets"})
 //  failure (network error, non-200, bad JSON): st.SetComponent(Component{Name: "collector " + c.Name, OK: false, Detail: err.Error()})
 //           and do NOT call SetConfig (keep the previous data).
-func RunAPI(ctx context.Context, st *Store, cols []Collector, every time.Duration) {
+func RunAPI(ctx context.Context, st *Store, cols func() []Collector, every time.Duration) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 
 	// Poll immediately first
-	for _, col := range cols {
+	for _, col := range cols() {
 		pollCollector(st, col)
 	}
 
@@ -157,7 +157,7 @@ func RunAPI(ctx context.Context, st *Store, cols []Collector, every time.Duratio
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, col := range cols {
+			for _, col := range cols() {
 				pollCollector(st, col)
 			}
 		}

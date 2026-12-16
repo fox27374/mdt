@@ -1,0 +1,34 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: monitor-manager
+rules:
+  # Settings, the rendered configs and the history are ConfigMaps.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  # The admin token only: no list, and no other Secret (gnmic-env and otel-env are not read by the monitor).
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["mdt-admin"]
+    verbs: ["get"]
+  # Collector discovery: the gnmic pods by label.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  # Rolling restart: a patch of the pod template annotation mdt/restartedAt.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: monitor-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: monitor-manager
+subjects:
+  - kind: ServiceAccount
+    name: monitor

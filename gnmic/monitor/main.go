@@ -10,6 +10,10 @@ import (
 	"regexp"
 	"syscall"
 	"time"
+
+	"gnmic-monitor/apply"
+	"gnmic-monitor/catalog"
+	"gnmic-monitor/kube"
 )
 
 // env reads an environment variable, returning def if unset.
@@ -74,6 +78,8 @@ func main() {
 	// Read environment variables
 	listen := env("LISTEN", ":8080")
 	collectorsStr := collectorSpecs(os.LookupEnv)
+	collectorsK8sSelector := env("COLLECTORS_K8S_SELECTOR", "")
+	managerMode := env("MANAGER", "")
 	natsURL := env("NATS_URL", "nats://nats:4222")
 	natsSubject := env("NATS_SUBJECT", "mdt")
 	natsMonURL := env("NATS_MON_URL", "http://nats:8222")
@@ -94,6 +100,37 @@ func main() {
 		if err != nil {
 			log.Fatalf("parse collectors: %v", err)
 		}
+	}
+
+	// Collectors are read on every poll: the gnmic pods with COLLECTORS_K8S_SELECTOR, else the COLLECTORS list.
+	collectors := staticCollectors(cols)
+	var kc *kube.Client
+	if collectorsK8sSelector != "" || managerMode == "k8s" {
+		client, err := kube.InCluster()
+		if err != nil {
+			log.Fatalf("kubernetes API: %v", err)
+		}
+		kc = client
+	}
+	if collectorsK8sSelector != "" {
+		collectors = podCollectors(kc, collectorsK8sSelector)
+	}
+
+	// The manager (MANAGER=k8s): settings, rendered configs and history in ConfigMaps.
+	var mgr *apply.Manager
+	switch managerMode {
+	case "":
+	case "k8s":
+		cat, err := catalog.Load()
+		if err != nil {
+			log.Fatalf("catalog: %v", err)
+		}
+		mgr = apply.New(kc, cat)
+		if err := mgr.Init(context.Background()); err != nil {
+			log.Fatalf("manager init: %v", err)
+		}
+	default:
+		log.Fatalf("MANAGER %q: only k8s is known", managerMode)
 	}
 
 	// Parse poll interval
@@ -147,15 +184,15 @@ func main() {
 	defer stop()
 
 	// Start collectors in goroutines
-	go RunAPI(ctx, st, cols, poll)
+	go RunAPI(ctx, st, collectors, poll)
 	go RunConfig(ctx, st, mdtConfig, 60*time.Second)
 	go RunNATS(ctx, st, natsURL, natsSubject)
-	go RunMetrics(ctx, st, cols, poll)
+	go RunMetrics(ctx, st, collectors, poll)
 	go RunInfra(ctx, st, InfraConfig{
 		ConsulURL:  consulURL,
 		NATSMonURL: natsMonURL,
 		OutputURL:  outputURL,
-		Collectors: cols,
+		Collectors: collectors,
 		LockPrefix: "gnmic/" + clusterName + "/targets/",
 	}, poll)
 	if otelHealthURL != "" || otelMetricsURL != "" {
@@ -180,6 +217,9 @@ func main() {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})
+	if mgr != nil {
+		registerManagerAPI(mux, mgr)
+	}
 
 	// Start HTTP server
 	server := &http.Server{
