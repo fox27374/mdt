@@ -132,3 +132,36 @@ func TestEnsureTLSGeneratesAndReuses(t *testing.T) {
 		t.Error("stored certificate changed")
 	}
 }
+
+func TestEnsureTLSPublishesCA(t *testing.T) {
+	m, f := newTestManager(t)
+	ctx := context.Background()
+	if _, err := m.EnsureTLS(ctx, "mdt"); err != nil {
+		t.Fatal(err)
+	}
+	cm := f.cms[caMap]
+	if cm == nil || cm.Metadata.Annotations[managedAnno] != "true" {
+		t.Fatalf("mdt-tls-ca not written as managed: %+v", cm)
+	}
+	if cm.Data["ca.crt"] != string(f.secrets[tlsSecret].Data["tls.crt"]) || cm.Data["ca.crt"] == "" {
+		t.Error("ca.crt is not the certificate in use")
+	}
+
+	// A managed ConfigMap with an old certificate is updated to the one in use.
+	cm.Data["ca.crt"] = "old"
+	if _, err := m.EnsureTLS(ctx, "mdt"); err != nil {
+		t.Fatal(err)
+	}
+	if f.cms[caMap].Data["ca.crt"] != string(f.secrets[tlsSecret].Data["tls.crt"]) {
+		t.Error("managed mdt-tls-ca was not updated")
+	}
+
+	// A ConfigMap the user made (no annotation) is left alone.
+	f.cms[caMap] = &kube.ConfigMap{Metadata: kube.ObjectMeta{Name: caMap}, Data: map[string]string{"ca.crt": "mine"}}
+	if _, err := m.EnsureTLS(ctx, "mdt"); err != nil {
+		t.Fatal(err)
+	}
+	if f.cms[caMap].Data["ca.crt"] != "mine" {
+		t.Error("user-made mdt-tls-ca was overwritten")
+	}
+}

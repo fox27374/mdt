@@ -1,0 +1,40 @@
+# Gateway API access to the manager; TLS ends at the Gateway with your certificate. Needs components/manager on,
+# and an existing Gateway with an HTTPS listener (certificateRefs) in the namespace below.
+# Edit here:
+#   - Gateway name and namespace: parentRefs (default mdt-gateway in mdt).
+#   - hostname: hostnames (commented out = any host).
+# BackendTLSPolicy: the Gateway re-encrypts to the monitor and checks its certificate against ConfigMap mdt-tls-ca,
+# which the manager writes (the self-signed certificate in use). If you replaced mdt-tls with a CA-issued
+# certificate, replace that ConfigMap with your CA, or point caCertificateRefs at your own ConfigMap.
+# hostname is in the manager's certificate SANs: for another namespace than mdt, use monitor.<ns>.svc here.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mdt-manager
+spec:
+  parentRefs:
+    - name: mdt-gateway
+      namespace: mdt
+      # sectionName: https
+  # hostnames:
+  #   - mdt.example.com
+  rules:
+    - backendRefs:
+        - name: monitor
+          port: 8443
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: mdt-manager
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: monitor
+  validation:
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: mdt-tls-ca
+    hostname: monitor.mdt.svc

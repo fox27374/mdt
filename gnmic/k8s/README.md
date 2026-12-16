@@ -31,6 +31,7 @@ Two toggles in the `components:` list of `kustomization.yaml`:
 - `# - ./components/targets-consul` (off): targets from Consul service definitions instead of NetBox. Uncomment to enable.
   See [Targets without NetBox](#targets-without-netbox).
 - `# - ./components/manager` (off): the manager preview, see [Manager (preview)](#manager-preview). Needs `otel` and `targets-consul` on.
+- `# - ./components/gateway-https` and `# - ./components/gateway-passthrough` (off, pick one): Gateway API access to the manager, see [Access from outside](#access-from-outside). Need `manager` on.
 
 `components/consul` is always on.
 
@@ -161,6 +162,56 @@ these Secrets after `gnmic-env` and `otel-env`, so a key in both is taken from t
 with the next Apply, which restarts gnmic (credentials) or the otel-collector (token); the diff lists the pending change
 by set name, and the history records it without the value. The monitor never returns or logs a value: the API answers
 only whether a set has its values.
+
+### Access from outside
+
+The manager Service stays `ClusterIP`. To reach it from outside the cluster, use a Gateway API implementation (Envoy
+Gateway, Istio, Cilium, ...) with a `Gateway` that you create, and one of two optional components. Both need
+`components/manager` on:
+
+- `components/gateway-https` (recommended): an `HTTPRoute` to the manager and a `BackendTLSPolicy`. TLS ends at the
+  Gateway with your certificate (its HTTPS listener, `certificateRefs`); the Gateway re-encrypts to the monitor and checks
+  its certificate against ConfigMap `mdt-tls-ca`, which the manager writes. Hostnames are optional.
+- `components/gateway-passthrough`: a `TLSRoute`. The Gateway passes the TLS connection through, so the browser sees the
+  manager's own self-signed certificate. Use it when the Gateway has no certificate. It needs a hostname (`mdt.example.com`
+  by default) because the Gateway routes on SNI.
+
+Edit the Gateway name, namespace and hostname at the top of `components/<name>/gateway.yaml` (or `tlsroute.yaml`). Enable
+one component in `kustomization.yaml`, not both, then `kubectl apply -k gnmic/k8s`. For `gateway-https` with a CA-issued
+certificate in `mdt-tls`, replace ConfigMap `mdt-tls-ca` with your CA (the manager does not overwrite a ConfigMap it did
+not write), or point `caCertificateRefs` at your own ConfigMap.
+
+Example Gateway with an HTTPS listener (for `gateway-https`) and a TLS passthrough listener (for `gateway-passthrough`;
+use one or both). Adjust the class name, the hostnames and the Secret:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: mdt-gateway
+  namespace: mdt
+spec:
+  gatewayClassName: <your-class>
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: mdt.example.com
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: mdt-gateway-cert          # kubernetes.io/tls Secret with your certificate
+    - name: tls-passthrough
+      protocol: TLS
+      port: 8443
+      hostname: mdt.example.com
+      tls:
+        mode: Passthrough
+```
+
+The Gateway needs a `Gateway`-capable controller in the cluster and its own address; the manager does not create either.
+The routes attach with `parentRefs` to `mdt-gateway` in `mdt` (add `sectionName` to pick a listener). The components are not
+tested on a live Gateway API installation yet; `gnmic/k8s/check` only renders them.
 
 ## Regenerate and test
 

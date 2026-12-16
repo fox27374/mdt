@@ -124,11 +124,11 @@ count_named() {
 }
 expect() { [[ "$(count_named "$1" "$2" "$3")" == "$4" ]] || { echo "check: $5 ($2 $3 count != $4)" >&2; exit 1; }; }
 
-# render <name> <otel on|off> <targets netbox|consul> [manager on|off]: copy the tree, set the root's component lines in
-# the copy, render it to $tmp/<name>.yaml. A temp kustomization that lists the root as a resource cannot merge the
+# render <name> <otel on|off> <targets netbox|consul> [manager on|off] [gateway none|https|passthrough]: copy the tree, set
+# the root's component lines in the copy, render it to $tmp/<name>.yaml. A temp kustomization that lists the root as a resource cannot merge the
 # components' ConfigMaps, so the copy is rendered.
 render() {
-  local name="$1" otel="$2" targets="$3" mgr="${4:-off}" k="$tmp/k8s/kustomization.yaml"
+  local name="$1" otel="$2" targets="$3" mgr="${4:-off}" gw="${5:-none}" k="$tmp/k8s/kustomization.yaml"
   rm -rf "$tmp/k8s" && cp -R "$here" "$tmp/k8s"
   if [[ "$otel" == off ]]; then
     sed "/^  - \.\/components\/otel\$/d" "$k" > "$k.new" && mv "$k.new" "$k"
@@ -142,6 +142,10 @@ render() {
     sed "s|^  # - \./components/manager\$|  - ./components/manager|" "$k" > "$k.new" && mv "$k.new" "$k"
     grep -Fqx "  - ./components/manager" "$k" || { echo "check: root has no commented manager line" >&2; exit 1; }
   fi
+  if [[ "$gw" != none ]]; then
+    sed "s|^  # - \./components/gateway-$gw\$|  - ./components/gateway-$gw|" "$k" > "$k.new" && mv "$k.new" "$k"
+    grep -Fqx "  - ./components/gateway-$gw" "$k" || { echo "check: root has no commented gateway-$gw line" >&2; exit 1; }
+  fi
   kubectl kustomize "$tmp/k8s" > "$tmp/$name.yaml"
   echo "rendered root: $name (otel $otel, targets $targets, manager $mgr)"
 }
@@ -151,6 +155,8 @@ render netbox-plain off netbox
 render consul-otel on consul
 render consul-plain off consul
 render manager-otel on consul on
+render gateway-https on consul on https
+render gateway-passthrough on consul on passthrough
 
 for name in netbox-otel netbox-plain consul-otel consul-plain; do
   r="$tmp/$name.yaml"
@@ -333,5 +339,21 @@ grep -Fq "containerPort: 8443" "$m" && ! grep -Fq "containerPort: 8080" "$m" || 
 [[ "$(grep -c "scheme: HTTPS" "$m")" == 2 ]] || { echo "check: manager probes are not HTTPS" >&2; exit 1; }
 awk '/^kind: Service$/{s=1} /^---$/{s=0} s && /^  ports:$/{p=1} p && /^  - name: http$/{h=1} p && h && /^    port: 8443$/{ok=1} END{exit !ok}' "$m" || { echo "check: manager Service port is not 8443" >&2; exit 1; }
 echo "check: manager variant ok"
+
+# Gateway components (manager on): the route kind exists, the backend is the monitor Service on 8443, https also
+# has the BackendTLSPolicy. awk, stdlib only.
+for gw in https passthrough; do
+  g="$tmp/gateway-$gw.yaml"
+  kind=HTTPRoute; [[ $gw == passthrough ]] && kind=TLSRoute
+  expect "$g" "$kind" mdt-manager 1 "gateway-$gw route"
+  awk -v k="$kind" '/^---$/{kind=""} /^kind: /{kind=$2} kind==k && /^ *- name: monitor$/{n=1} kind==k && /^ *port: 8443$/{p=1} END{exit !(n && p)}' "$g" \
+    || { echo "check: gateway-$gw $kind has no backend monitor on 8443" >&2; exit 1; }
+  if [[ $gw == https ]]; then
+    expect "$g" BackendTLSPolicy mdt-manager 1 "gateway-https backendtlspolicy"
+    grep -Fq "hostname: monitor.mdt.svc" "$g" && grep -Fq "name: mdt-tls-ca" "$g" || { echo "check: gateway-https policy lacks hostname or CA ConfigMap" >&2; exit 1; }
+  fi
+  expect "$g" Service monitor 1 "gateway-$gw service"
+  echo "check: gateway-$gw variant ok"
+done
 
 echo "check: ok"

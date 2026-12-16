@@ -1,0 +1,5 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+# Needs components/manager (the monitor serves HTTPS on 8443). See gnmic/k8s/README.md, "Access from outside".
+resources:
+  - gateway.yaml
