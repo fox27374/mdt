@@ -25,6 +25,8 @@ const (
 	passwordKey   = "password"    // mdt-admin: bcrypt hash of the admin password
 	mustChangeKey = "must-change" // mdt-admin: "true" until the admin changes the first password
 	tlsSecret     = "mdt-tls"     // kubernetes.io/tls Secret: the manager's certificate
+	caMap         = "mdt-tls-ca"  // ConfigMap ca.crt: the certificate in use, for a Gateway BackendTLSPolicy
+	managedAnno   = "mdt/managed" // mdt-tls-ca annotation: "true" when the manager wrote it (it may then update it)
 )
 
 // ErrNoPassword is returned when the mdt-admin Secret has no password (the manager has not started yet).
@@ -112,7 +114,34 @@ func (m *Manager) EnsureTLS(ctx context.Context, namespace string) (tls.Certific
 		}
 		data = map[string][]byte{"tls.crt": certPEM, "tls.key": keyPEM}
 	}
+	if err := m.publishCA(ctx, data["tls.crt"]); err != nil {
+		return tls.Certificate{}, err
+	}
 	return tls.X509KeyPair(data["tls.crt"], data["tls.key"])
+}
+
+// publishCA writes certPEM to the ConfigMap mdt-tls-ca (key ca.crt). The self-signed certificate is its own CA. A
+// CA-issued mdt-tls holds the leaf here: replace the ConfigMap with your CA, or point the BackendTLSPolicy at it. A
+// ConfigMap without mdt/managed=true is not touched.
+func (m *Manager) publishCA(ctx context.Context, certPEM []byte) error {
+	cm, err := m.cluster.GetConfigMap(ctx, caMap)
+	if errors.Is(err, kube.ErrNotFound) {
+		return m.cluster.CreateConfigMap(ctx, &kube.ConfigMap{
+			Metadata: kube.ObjectMeta{Name: caMap, Annotations: map[string]string{managedAnno: "true"}},
+			Data:     map[string]string{"ca.crt": string(certPEM)},
+		})
+	}
+	if err != nil {
+		return err
+	}
+	if cm.Metadata.Annotations[managedAnno] != "true" || cm.Data["ca.crt"] == string(certPEM) {
+		return nil
+	}
+	if cm.Data == nil {
+		cm.Data = map[string]string{}
+	}
+	cm.Data["ca.crt"] = string(certPEM)
+	return m.cluster.UpdateConfigMap(ctx, cm)
 }
 
 // readSecretData returns the data of a Secret, empty when it is missing.

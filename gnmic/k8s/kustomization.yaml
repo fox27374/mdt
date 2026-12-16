@@ -28,9 +28,13 @@ components:
   # - ./components/targets-consul
   # Manager (preview): settings, apply and rollback through the monitor API. Needs otel and targets-consul on. Uncomment to enable.
   # - ./components/manager
+  # Gateway API access to the manager, TLS ends at the Gateway (needs components/manager). Uncomment one, not both.
+  # - ./components/gateway-https
+  # Gateway API access, TLS passthrough to the manager's own certificate (needs components/manager). Uncomment one, not both.
+  # - ./components/gateway-passthrough
 # Project version (root VERSION); scripts/bump-version rewrites it. Not in selectors, so a bump does not touch immutable Deployment selectors.
 labels:
   - pairs:
-      app.kubernetes.io/version: "2.7.0"
+      app.kubernetes.io/version: "2.8.0"
     includeSelectors: false
     includeTemplates: true

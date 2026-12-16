@@ -67,7 +67,8 @@ func InCluster() (*Client, error) {
 
 // ObjectMeta is the part of metadata the manager reads and writes.
 type ObjectMeta struct {
-	Name string `json:"name"`
+	Name        string            `json:"name"`
+	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
 // ConfigMap is a ConfigMap; Data is the text value per key.

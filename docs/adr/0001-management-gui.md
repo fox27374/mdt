@@ -69,4 +69,5 @@ Each phase is a pull request, tested and deployed to the k3s test host.
 
 Phases 1 to 5 are 2.x minor releases.
 
-Not yet scheduled: the Gateway API component (see "Access on Kubernetes"); it needs phase 3.
+Done in 2.8.0: the Gateway API components `gateway-https` and `gateway-passthrough` (see "Access on Kubernetes").
+Not yet scheduled: none.

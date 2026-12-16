@@ -1,0 +1,20 @@
+# Gateway API access to the manager with TLS passthrough: the browser sees the manager's own certificate. Needs
+# components/manager on, and an existing Gateway with a TLS listener in passthrough mode (hostname set on the listener).
+# Edit here:
+#   - Gateway name and namespace: parentRefs (default mdt-gateway in mdt).
+#   - hostname: hostnames (SNI; the listener and the browser URL use the same name).
+apiVersion: gateway.networking.k8s.io/v1
+kind: TLSRoute
+metadata:
+  name: mdt-manager
+spec:
+  parentRefs:
+    - name: mdt-gateway
+      namespace: mdt
+      # sectionName: tls-passthrough
+  hostnames:
+    - mdt.example.com
+  rules:
+    - backendRefs:
+        - name: monitor
+          port: 8443
