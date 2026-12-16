@@ -309,6 +309,8 @@ grep -Fq "value: k8s" "$m" && grep -A1 "name: MANAGER\$" "$m" | grep -Fq "value:
 grep -A1 "name: COLLECTORS_K8S_SELECTOR\$" "$m" | grep -Fq "value: app=gnmic" || { echo "check: manager has no COLLECTORS_K8S_SELECTOR=app=gnmic" >&2; exit 1; }
 grep -A1 "name: MDT_CONFIG\$" "$m" | grep -Fq "value: /app/config/mdt-consul.yaml" || { echo "check: manager MDT_CONFIG is not mdt-consul.yaml" >&2; exit 1; }
 [[ "$(grep -c "automountServiceAccountToken: true" "$m")" == 1 ]] || { echo "check: manager monitor does not mount its token" >&2; exit 1; }
+# The monitor creates mdt-gnmic-config, so its own mount must not wait for it (first start would deadlock).
+[[ "$(grep -c "optional: true" "$m")" == 1 ]] || { echo "check: manager monitor mount of mdt-gnmic-config is not optional" >&2; exit 1; }
 echo "check: manager variant ok"
 
 echo "check: ok"
