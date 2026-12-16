@@ -23,19 +23,104 @@ import (
 // maxDraftBytes limits a PUT /api/v1/draft body.
 const maxDraftBytes = 1 << 20
 
-// registerManagerAPI adds the manager's /api/v1 routes (MANAGER=k8s). Reads need no login. Writes need
-// "Authorization: Bearer <token>" with the token of the mdt-admin Secret; phase 3 replaces this with a login.
+// maxAuthBytes limits the small JSON bodies of the login and password routes.
+const (
+	maxAuthBytes   = 4 << 10
+	minPasswordLen = 12
+)
+
+// authedHandler is a route behind a login. who is the name in the history: "admin" for a session, "token" for the
+// Bearer token.
+type authedHandler func(w http.ResponseWriter, r *http.Request, who string)
+
+// registerManagerAPI adds the manager's /api/v1 routes (MANAGER=k8s). Reads and writes need a login: a session from
+// POST /api/v1/login, or the "Authorization: Bearer <token>" of the mdt-admin Secret. The login, logout and password
+// routes take a session only.
 func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
-	admin := func(h http.HandlerFunc) http.HandlerFunc { return requireAdmin(m, h) }
-	mux.HandleFunc("GET /api/v1/settings", func(w http.ResponseWriter, r *http.Request) {
+	sess := newSessions()
+	auth := func(h authedHandler) http.HandlerFunc { return authenticate(m, sess, h) }
+	read := func(h http.HandlerFunc) http.HandlerFunc {
+		return auth(func(w http.ResponseWriter, r *http.Request, _ string) { h(w, r) })
+	}
+	mux.HandleFunc("POST /api/v1/login", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		ok, err := m.CheckPassword(r.Context(), in.Password)
+		if err != nil {
+			apiError(w, http.StatusServiceUnavailable, err)
+			return
+		}
+		if !ok || in.Username != "admin" {
+			time.Sleep(time.Second) // slows down guessing
+			apiError(w, http.StatusUnauthorized, errors.New("wrong username or password"))
+			return
+		}
+		tok, err := sess.create()
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		setCookie(w, tok, int(sessionTTL.Seconds()))
+		writeMe(w, r, m)
+	})
+	mux.HandleFunc("POST /api/v1/logout", func(w http.ResponseWriter, r *http.Request) {
+		sess.drop(r)
+		setCookie(w, "", -1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /api/v1/me", sessionOnly(sess, func(w http.ResponseWriter, r *http.Request, _ string) {
+		writeMe(w, r, m)
+	}))
+	mux.HandleFunc("POST /api/v1/password", sessionOnly(sess, func(w http.ResponseWriter, r *http.Request, _ string) {
+		var in struct {
+			Old string `json:"old"`
+			New string `json:"new"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if len(in.New) < minPasswordLen {
+			apiError(w, http.StatusBadRequest, fmt.Errorf("new password needs at least %d characters", minPasswordLen))
+			return
+		}
+		if len(in.New) > 72 { // bcrypt input limit
+			apiError(w, http.StatusBadRequest, errors.New("new password is longer than 72 bytes"))
+			return
+		}
+		if in.New == in.Old {
+			apiError(w, http.StatusBadRequest, errors.New("new password must differ from the old one"))
+			return
+		}
+		ok, err := m.CheckPassword(r.Context(), in.Old)
+		if err != nil {
+			apiError(w, http.StatusServiceUnavailable, err)
+			return
+		}
+		if !ok {
+			time.Sleep(time.Second) // slows down guessing
+			apiError(w, http.StatusUnauthorized, errors.New("old password is wrong"))
+			return
+		}
+		if err := m.SetPassword(r.Context(), in.New); err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux.HandleFunc("GET /api/v1/settings", read(func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.Current(r.Context())
 		writeSettings(w, s, err)
-	})
-	mux.HandleFunc("GET /api/v1/draft", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("GET /api/v1/draft", read(func(w http.ResponseWriter, r *http.Request) {
 		s, err := m.Draft(r.Context())
 		writeSettings(w, s, err)
-	})
-	mux.HandleFunc("PUT /api/v1/draft", admin(func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("PUT /api/v1/draft", auth(func(w http.ResponseWriter, r *http.Request, _ string) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDraftBytes))
 		if err != nil {
 			apiError(w, http.StatusBadRequest, err)
@@ -52,7 +137,7 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	mux.HandleFunc("GET /api/v1/diff", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/diff", read(func(w http.ResponseWriter, r *http.Request) {
 		d, err := m.Diff(r.Context())
 		if err != nil {
 			apiError(w, http.StatusInternalServerError, err)
@@ -60,9 +145,9 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, d)
-	})
-	mux.HandleFunc("POST /api/v1/apply", admin(func(w http.ResponseWriter, r *http.Request) {
-		e, err := m.Apply(r.Context(), "api")
+	}))
+	mux.HandleFunc("POST /api/v1/apply", auth(func(w http.ResponseWriter, r *http.Request, who string) {
+		e, err := m.Apply(r.Context(), who)
 		switch {
 		case errors.Is(err, apply.ErrNoDraft):
 			apiError(w, http.StatusConflict, err)
@@ -72,7 +157,7 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 			writeJSON(w, http.StatusOK, e)
 		}
 	}))
-	mux.HandleFunc("GET /api/v1/history", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/history", read(func(w http.ResponseWriter, r *http.Request) {
 		hist, err := m.History(r.Context())
 		if err != nil {
 			apiError(w, http.StatusInternalServerError, err)
@@ -82,14 +167,14 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 			hist = []apply.Entry{}
 		}
 		writeJSON(w, http.StatusOK, hist)
-	})
-	mux.HandleFunc("POST /api/v1/rollback/{id}", admin(func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("POST /api/v1/rollback/{id}", auth(func(w http.ResponseWriter, r *http.Request, who string) {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			apiError(w, http.StatusBadRequest, fmt.Errorf("id %q is not a number", r.PathValue("id")))
 			return
 		}
-		e, err := m.Rollback(r.Context(), id, "api")
+		e, err := m.Rollback(r.Context(), id, who)
 		switch {
 		case errors.Is(err, apply.ErrNoVersion):
 			apiError(w, http.StatusNotFound, err)
@@ -99,33 +184,79 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager) {
 			writeJSON(w, http.StatusOK, e)
 		}
 	}))
-	mux.HandleFunc("GET /api/v1/catalog", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/catalog", read(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, catalogView(m.Catalog()))
-	})
+	}))
 }
 
-// requireAdmin lets the request through only with the mdt-admin token. Without the Secret (or its token) the writes
-// return 503, so the manager is readable before the admin is set up. A manager that failed its Init (see
-// runManager) also answers 503, with the reason.
-func requireAdmin(m *apply.Manager, next http.HandlerFunc) http.HandlerFunc {
+// authenticate lets a request through with the Bearer token ("token") or a session ("admin"). Without the token
+// (no mdt-admin Secret or no token key) Bearer auth is off. The manager not initialized, or a failed read of the
+// Secret, is 503 with the reason. A session whose password must still change gets 403 (see sessionOnly for the
+// routes that stay open to it).
+func authenticate(m *apply.Manager, sess *sessions, next authedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := m.Status(); err != nil {
 			apiError(w, http.StatusServiceUnavailable, fmt.Errorf("manager unavailable: %w", err))
 			return
 		}
-		tok, err := m.AdminToken(r.Context())
-		if err != nil {
-			apiError(w, http.StatusServiceUnavailable, fmt.Errorf("admin token unavailable: %w", err))
+		if got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+			tok, err := m.AdminToken(r.Context())
+			switch {
+			case errors.Is(err, apply.ErrNoToken):
+			case err != nil:
+				apiError(w, http.StatusServiceUnavailable, fmt.Errorf("admin token unavailable: %w", err))
+				return
+			case subtle.ConstantTimeCompare([]byte(got), []byte(tok)) == 1:
+				next(w, r, "token")
+				return
+			}
+		}
+		if sess.valid(r) {
+			must, err := m.MustChange(r.Context())
+			if err != nil {
+				apiError(w, http.StatusServiceUnavailable, err)
+				return
+			}
+			if must {
+				apiError(w, http.StatusForbidden, errors.New("password change required"))
+				return
+			}
+			next(w, r, "admin")
 			return
 		}
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(tok)) != 1 {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			apiError(w, http.StatusUnauthorized, errors.New("missing or wrong bearer token"))
-			return
-		}
-		next(w, r)
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		apiError(w, http.StatusUnauthorized, errors.New("log in first, or send the bearer token"))
 	}
+}
+
+// sessionOnly lets a request through with a valid session, also while the password must change.
+func sessionOnly(sess *sessions, next authedHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !sess.valid(r) {
+			apiError(w, http.StatusUnauthorized, errors.New("log in first"))
+			return
+		}
+		next(w, r, "admin")
+	}
+}
+
+// writeMe writes the session's user and whether its password must change.
+func writeMe(w http.ResponseWriter, r *http.Request, m *apply.Manager) {
+	must, err := m.MustChange(r.Context())
+	if err != nil {
+		apiError(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": "admin", "mustChange": must})
+}
+
+// decodeJSON reads a small JSON body into v. On error it writes the 400 and returns false.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAuthBytes)).Decode(v); err != nil {
+		apiError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return false
+	}
+	return true
 }
 
 // runManager runs Init until it succeeds, retrying every `every`. The result is the "manager" component of the status

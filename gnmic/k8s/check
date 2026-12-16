@@ -294,12 +294,15 @@ for name in netbox-otel netbox-plain consul-otel consul-plain; do
   expect "$r" RoleBinding monitor-manager 0 "$name without manager"
   if grep -Fq "name: MANAGER" "$r" || grep -Fq "name: mdt-gnmic-config" "$r"; then echo "check: $name has manager settings" >&2; exit 1; fi
   if grep -Fq "automountServiceAccountToken: true" "$r"; then echo "check: $name mounts a ServiceAccount token" >&2; exit 1; fi
+  # Without the manager the monitor is plain HTTP on 8080.
+  grep -Fq "containerPort: 8080" "$r" || { echo "check: $name monitor is not on 8080" >&2; exit 1; }
+  if grep -Fq "scheme: HTTPS" "$r"; then echo "check: $name monitor probes use HTTPS" >&2; exit 1; fi
 done
 
 m="$tmp/manager-otel.yaml"
 expect "$m" Role monitor-manager 1 "manager role"
 expect "$m" RoleBinding monitor-manager 1 "manager rolebinding"
-want_rules=$'res=configmaps, names= verbs=get,list,create,update,patch,\nres=secrets, names=mdt-admin, verbs=get,\nres=pods, names= verbs=list,\nres=deployments, names= verbs=get,patch,'
+want_rules=$'res=configmaps, names= verbs=get,list,create,update,patch,\nres=secrets, names=mdt-admin,mdt-tls, verbs=get,update,\nres=secrets, names= verbs=create,\nres=pods, names= verbs=list,\nres=deployments, names= verbs=get,patch,'
 [[ "$(role_rules "$m")" == "$want_rules" ]] || { echo "check: manager Role rules differ from rbac.yaml:" >&2; role_rules "$m" >&2; exit 1; }
 grep -Fq "kind: ServiceAccount" "$m" && awk '/^kind: RoleBinding$/{rb=1} rb && /^  name: monitor$/{ok=1} /^---$/{rb=0} END{exit !ok}' "$m" || { echo "check: manager RoleBinding has no subject monitor" >&2; exit 1; }
 grep -Eq "^ +- /app/config/mdt-consul.yaml\$" "$m" || { echo "check: manager gnmic args do not load mdt-consul.yaml" >&2; exit 1; }
@@ -311,6 +314,10 @@ grep -A1 "name: MDT_CONFIG\$" "$m" | grep -Fq "value: /app/config/mdt-consul.yam
 [[ "$(grep -c "automountServiceAccountToken: true" "$m")" == 1 ]] || { echo "check: manager monitor does not mount its token" >&2; exit 1; }
 # The monitor creates mdt-gnmic-config, so its own mount must not wait for it (first start would deadlock).
 [[ "$(grep -c "optional: true" "$m")" == 1 ]] || { echo "check: manager monitor mount of mdt-gnmic-config is not optional" >&2; exit 1; }
+# HTTPS (LISTEN_TLS, 8443): the container port, both probes and the Service port follow. Plain 8080 is not served.
+grep -Fq "containerPort: 8443" "$m" && ! grep -Fq "containerPort: 8080" "$m" || { echo "check: manager container port is not 8443" >&2; exit 1; }
+[[ "$(grep -c "scheme: HTTPS" "$m")" == 2 ]] || { echo "check: manager probes are not HTTPS" >&2; exit 1; }
+awk '/^kind: Service$/{s=1} /^---$/{s=0} s && /^  ports:$/{p=1} p && /^  - name: http$/{h=1} p && h && /^    port: 8443$/{ok=1} END{exit !ok}' "$m" || { echo "check: manager Service port is not 8443" >&2; exit 1; }
 echo "check: manager variant ok"
 
 echo "check: ok"

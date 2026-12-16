@@ -76,9 +76,11 @@ type ConfigMap struct {
 	Data     map[string]string `json:"data,omitempty"`
 }
 
-// Secret is a Secret; Data is decoded from base64 by encoding/json.
+// Secret is a Secret; Data is decoded from base64 by encoding/json. Type is kept on update (it cannot change).
 type Secret struct {
-	Data map[string][]byte `json:"data"`
+	Metadata ObjectMeta        `json:"metadata"`
+	Type     string            `json:"type,omitempty"`
+	Data     map[string][]byte `json:"data"`
 }
 
 // Pod is the part of a pod the manager reads.
@@ -116,6 +118,21 @@ func (c *Client) GetSecret(ctx context.Context, name string) (*Secret, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// CreateSecret creates s in the namespace. Creating needs the create verb on secrets, which RBAC cannot limit by name.
+func (c *Client) CreateSecret(ctx context.Context, s *Secret) error {
+	return c.do(ctx, http.MethodPost, c.nsPath()+"/secrets", "", s, nil)
+}
+
+// UpdateSecret replaces the Secret s.Metadata.Name (no resourceVersion: the last write wins).
+func (c *Client) UpdateSecret(ctx context.Context, s *Secret) error {
+	return c.do(ctx, http.MethodPut, c.nsPath()+"/secrets/"+s.Metadata.Name, "", s, nil)
+}
+
+// Namespace is the namespace the client works in.
+func (c *Client) Namespace() string {
+	return c.namespace
 }
 
 // ListPods returns the pods that match a label selector, e.g. "app=gnmic".

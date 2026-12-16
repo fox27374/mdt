@@ -3,12 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"gnmic-monitor/apply"
 	"gnmic-monitor/catalog"
@@ -47,6 +51,16 @@ func (c *memCluster) GetSecret(_ context.Context, name string) (*kube.Secret, er
 	return nil, kube.ErrNotFound
 }
 
+func (c *memCluster) CreateSecret(_ context.Context, sec *kube.Secret) error {
+	c.secrets[sec.Metadata.Name] = sec
+	return nil
+}
+
+func (c *memCluster) UpdateSecret(_ context.Context, sec *kube.Secret) error {
+	c.secrets[sec.Metadata.Name] = sec
+	return nil
+}
+
 func (c *memCluster) GetDeployment(_ context.Context, name string) (*kube.Deployment, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -67,7 +81,16 @@ func (c *memCluster) PatchDeployment(_ context.Context, name string, annotations
 	return nil
 }
 
+// testPassword is the admin password newAPI sets; the token is "s3cret" when withToken is set.
+const testPassword = "correct horse battery"
+
 func newAPI(t *testing.T, withToken bool) (*http.ServeMux, *memCluster) {
+	t.Helper()
+	return newAPIMust(t, withToken, false)
+}
+
+// newAPIMust is newAPI with the must-change flag of the admin password set.
+func newAPIMust(t *testing.T, withToken, mustChange bool) (*http.ServeMux, *memCluster) {
 	t.Helper()
 	cat, err := catalog.Load()
 	if err != nil {
@@ -77,9 +100,15 @@ func newAPI(t *testing.T, withToken bool) (*http.ServeMux, *memCluster) {
 	for _, name := range []string{"gnmic", "gnmic-output", "otel-collector"} {
 		c.deployments[name] = &kube.Deployment{}
 	}
-	if withToken {
-		c.secrets["mdt-admin"] = &kube.Secret{Data: map[string][]byte{"token": []byte("s3cret")}}
+	hash, err := bcrypt.GenerateFromPassword([]byte(testPassword), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
 	}
+	data := map[string][]byte{"password": hash, "must-change": []byte(strconv.FormatBool(mustChange))}
+	if withToken {
+		data["token"] = []byte("s3cret")
+	}
+	c.secrets["mdt-admin"] = &kube.Secret{Data: data}
 	m := apply.New(c, cat)
 	if err := m.Init(context.Background()); err != nil {
 		t.Fatal(err)
@@ -100,14 +129,51 @@ func do(t *testing.T, h http.Handler, method, path, body, token string) *httptes
 	return rec
 }
 
-func TestManagerAPIReadsNeedNoToken(t *testing.T) {
-	mux, _ := newAPI(t, false)
-	for _, path := range []string{"/api/v1/settings", "/api/v1/draft", "/api/v1/diff", "/api/v1/history", "/api/v1/catalog"} {
-		if rec := do(t, mux, "GET", path, "", ""); rec.Code != http.StatusOK {
-			t.Errorf("GET %s = %d", path, rec.Code)
+// doAs is do with a session cookie (nil for none).
+func doAs(t *testing.T, h http.Handler, method, path, body string, c *http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if c != nil {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// login logs in as admin with pw and returns the session cookie.
+func login(t *testing.T, h http.Handler, pw string) *http.Cookie {
+	t.Helper()
+	rec := do(t, h, "POST", "/api/v1/login", fmt.Sprintf(`{"username":"admin","password":%q}`, pw), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login: %d %s", rec.Code, rec.Body)
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "mdt_session" {
+			return c
 		}
 	}
-	rec := do(t, mux, "GET", "/api/v1/catalog", "", "")
+	t.Fatal("login set no mdt_session cookie")
+	return nil
+}
+
+func TestManagerAPIReadsNeedLogin(t *testing.T) {
+	mux, _ := newAPI(t, true)
+	for _, path := range []string{"/api/v1/settings", "/api/v1/draft", "/api/v1/diff", "/api/v1/history", "/api/v1/catalog"} {
+		if rec := do(t, mux, "GET", path, "", ""); rec.Code != http.StatusUnauthorized {
+			t.Errorf("GET %s without login = %d, want 401", path, rec.Code)
+		}
+		if rec := do(t, mux, "GET", path, "", "s3cret"); rec.Code != http.StatusOK {
+			t.Errorf("GET %s with token = %d", path, rec.Code)
+		}
+	}
+	// The status view stays open.
+	status := http.NewServeMux()
+	status.HandleFunc("GET /api/status", statusHandler(NewStore(time.Now())))
+	if rec := do(t, status, "GET", "/api/status", "", ""); rec.Code != http.StatusOK {
+		t.Errorf("GET /api/status = %d, want 200", rec.Code)
+	}
+	rec := do(t, mux, "GET", "/api/v1/catalog", "", "s3cret")
 	var cat struct {
 		Subscriptions []map[string]any `json:"subscriptions"`
 		Profiles      []map[string]any `json:"profiles"`
@@ -119,8 +185,11 @@ func TestManagerAPIReadsNeedNoToken(t *testing.T) {
 
 func TestManagerAPIWritesNeedAdminToken(t *testing.T) {
 	mux, _ := newAPI(t, false)
-	if rec := do(t, mux, "POST", "/api/v1/apply", "", ""); rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("no Secret: %d, want 503", rec.Code)
+	if rec := do(t, mux, "POST", "/api/v1/apply", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("no login: %d, want 401", rec.Code)
+	}
+	if rec := do(t, mux, "PUT", "/api/v1/draft", "", "s3cret"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("token without token key: %d, want 401 (Bearer auth is off)", rec.Code)
 	}
 	mux, _ = newAPI(t, true)
 	if rec := do(t, mux, "POST", "/api/v1/apply", "", ""); rec.Code != http.StatusUnauthorized {
@@ -137,7 +206,7 @@ func TestManagerAPIDraftValidation(t *testing.T) {
 	if rec := do(t, mux, "PUT", "/api/v1/draft", bad, "s3cret"); rec.Code != http.StatusBadRequest {
 		t.Errorf("unknown field: %d, want 400", rec.Code)
 	}
-	rec := do(t, mux, "GET", "/api/v1/settings", "", "")
+	rec := do(t, mux, "GET", "/api/v1/settings", "", "s3cret")
 	draft := strings.Replace(rec.Body.String(), "site: default", "site: BAD SITE", 1)
 	rec = do(t, mux, "PUT", "/api/v1/draft", draft, "s3cret")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "site:") {
@@ -150,12 +219,12 @@ func TestManagerAPIApplyFlow(t *testing.T) {
 	if rec := do(t, mux, "POST", "/api/v1/apply", "", "s3cret"); rec.Code != http.StatusConflict {
 		t.Errorf("apply without draft: %d, want 409", rec.Code)
 	}
-	draft := strings.Replace(do(t, mux, "GET", "/api/v1/settings", "", "").Body.String(),
+	draft := strings.Replace(do(t, mux, "GET", "/api/v1/settings", "", "s3cret").Body.String(),
 		"metrics: cisco_metrics", "metrics: other_metrics", 1)
 	if rec := do(t, mux, "PUT", "/api/v1/draft", draft, "s3cret"); rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT draft: %d %s", rec.Code, rec.Body)
 	}
-	if d := do(t, mux, "GET", "/api/v1/diff", "", "").Body.String(); !strings.Contains(d, "other_metrics") {
+	if d := do(t, mux, "GET", "/api/v1/diff", "", "s3cret").Body.String(); !strings.Contains(d, "other_metrics") {
 		t.Errorf("diff has no change:\n%s", d)
 	}
 	rec := do(t, mux, "POST", "/api/v1/apply", "", "s3cret")
@@ -169,7 +238,7 @@ func TestManagerAPIApplyFlow(t *testing.T) {
 	if rec := do(t, mux, "POST", "/api/v1/rollback/1", "", "s3cret"); rec.Code != http.StatusOK {
 		t.Errorf("rollback 1: %d %s", rec.Code, rec.Body)
 	}
-	if h := do(t, mux, "GET", "/api/v1/history", "", "").Body.String(); !strings.Contains(h, `"summary"`) {
+	if h := do(t, mux, "GET", "/api/v1/history", "", "s3cret").Body.String(); !strings.Contains(h, `"summary"`) || !strings.Contains(h, `"who":"token"`) {
 		t.Errorf("history: %s", h)
 	}
 }
