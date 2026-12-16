@@ -45,8 +45,9 @@ The `monitor` app grows into the **mdt manager**. The read-only status view stay
   - *Matrix*: one row per target with exactly one subscription profile (of its platform), one credential set and one
     site; filters and bulk assignment. Changes go into the draft. Internally each used combination of profile and
     credential set is one consul service. Retagging restarts nothing; changing a profile's subscriptions restarts gnmic.
-  - New NetBox targets get the platform's default profile and credential set and their NetBox site (created if
-    missing).
+  - NetBox targets (2.10.0) get the platform's default profile and credential set, or their matrix assignment. Their site
+    is the device's `telemetry_site`, else none (the hostname rule). The NetBox site object is not used, so the Splunk
+    site values stay stable.
   - Settings of the earlier per-platform model are converted at load: each platform's subscriptions become
     `<platform>-default`, its credential set the platform default.
 - **Apply**: changes collect in a draft, the GUI shows the diff of the rendered configs, Apply deploys them. The last

@@ -13,17 +13,20 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 // Timeout bounds a whole probe: dial, TLS and the Capabilities call.
 const Timeout = 10 * time.Second
 
-// Result is the answer of a probe. Error is set when OK is false.
+// Result is the answer of a probe. Error and Code (the gRPC status code name, e.g. DeadlineExceeded) are set when OK
+// is false.
 type Result struct {
 	OK          bool   `json:"ok"`
 	GNMIVersion string `json:"gnmiVersion,omitempty"`
 	Models      int    `json:"models"`
 	Error       string `json:"error,omitempty"`
+	Code        string `json:"code,omitempty"`
 }
 
 // Capabilities runs gNMI Capabilities against addr:port. Failures are in the result, not an error.
@@ -39,7 +42,7 @@ func Capabilities(ctx context.Context, addr string, port int, username, password
 	ctx = metadata.AppendToOutgoingContext(ctx, "username", username, "password", password)
 	resp, err := gnmi.NewGNMIClient(conn).Capabilities(ctx, &gnmi.CapabilityRequest{})
 	if err != nil {
-		return Result{Error: err.Error()}
+		return Result{Error: err.Error(), Code: status.Code(err).String()}
 	}
 	return Result{OK: true, GNMIVersion: resp.GetGNMIVersion(), Models: len(resp.GetSupportedModels())}
 }

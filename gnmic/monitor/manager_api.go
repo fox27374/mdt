@@ -16,6 +16,7 @@ import (
 	"gnmic-monitor/apply"
 	"gnmic-monitor/catalog"
 	"gnmic-monitor/gnmiprobe"
+	"gnmic-monitor/netbox"
 	"gnmic-monitor/render"
 	"gnmic-monitor/settings"
 
@@ -38,7 +39,8 @@ type authedHandler func(w http.ResponseWriter, r *http.Request, who string)
 // registerManagerAPI adds the manager's /api/v1 routes (MANAGER=k8s). Reads and writes need a login: a session from
 // POST /api/v1/login, or the "Authorization: Bearer <token>" of the mdt-admin Secret. The login, logout and password
 // routes take a session only. kick (may be nil) is called after each apply and rollback: the consul sync runs then.
-func registerManagerAPI(mux *http.ServeMux, m *apply.Manager, kick func()) {
+// nb is the NetBox importer (the NetBox routes need it).
+func registerManagerAPI(mux *http.ServeMux, m *apply.Manager, kick func(), nb *netbox.Importer) {
 	sess := newSessions()
 	auth := func(h authedHandler) http.HandlerFunc { return authenticate(m, sess, h) }
 	read := func(h http.HandlerFunc) http.HandlerFunc {
@@ -257,6 +259,45 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager, kick func()) {
 		}
 		writeJSON(w, http.StatusOK, gnmiprobe.Capabilities(r.Context(), in.Address, port, user, pass))
 	}))
+	// NetBox: the import (read from the stored result, resolved with the draft), the token (write-only) and Sync now.
+	mux.HandleFunc("GET /api/v1/netbox", read(func(w http.ResponseWriter, r *http.Request) {
+		v, err := netboxView(r.Context(), m)
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	}))
+	mux.HandleFunc("POST /api/v1/netbox/sync", auth(func(w http.ResponseWriter, r *http.Request, _ string) {
+		nb.Sync(r.Context()) // the failure is in the view below
+		v, err := netboxView(r.Context(), m)
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	}))
+	mux.HandleFunc("GET /api/v1/netbox/token", read(func(w http.ResponseWriter, r *http.Request) {
+		tok, err := m.NetBoxToken(r.Context())
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"set": tok != ""})
+	}))
+	mux.HandleFunc("PUT /api/v1/netbox/token", auth(func(w http.ResponseWriter, r *http.Request, _ string) {
+		var in struct {
+			Token string `json:"token"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if err := m.SetNetBoxToken(r.Context(), in.Token); err != nil {
+			secretError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	mux.HandleFunc("GET /api/v1/otel/token", read(func(w http.ResponseWriter, r *http.Request) {
 		set, err := m.OtelTokenSet(r.Context())
 		if err != nil {
@@ -448,6 +489,40 @@ func writeSettings(w http.ResponseWriter, r *http.Request, s settings.Settings, 
 	}
 	w.Header().Set("Content-Type", "application/yaml")
 	w.Write(b)
+}
+
+// netboxTarget is a NetBox device as the Targets and Matrix tabs show it: its effective values.
+type netboxTarget struct {
+	Name        string `json:"name"`
+	Address     string `json:"address"`
+	Port        int    `json:"port"`
+	Platform    string `json:"platform"`
+	Profile     string `json:"profile"`
+	Credentials string `json:"credentials"`
+	Site        string `json:"site"`
+}
+
+// netboxView is the NetBox part of the GUI: the last import, resolved with the draft's settings (targets, warnings).
+func netboxView(ctx context.Context, m *apply.Manager) (map[string]any, error) {
+	s, err := m.Draft(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r, err := m.NetBoxResult(ctx)
+	if err != nil {
+		return nil, err
+	}
+	targets, warns := netbox.Resolve(s, r, m.Catalog())
+	rows := []netboxTarget{}
+	for _, t := range targets {
+		rows = append(rows, netboxTarget{Name: t.Name, Address: t.Address, Port: t.Port, Platform: t.Platform,
+			Profile: t.Profile, Credentials: t.Credentials, Site: t.Site})
+	}
+	if warns == nil {
+		warns = []string{}
+	}
+	return map[string]any{"enabled": s.TargetSource.NetBox.Enabled, "targets": rows, "skipped": r.Skipped,
+		"fetchedAt": r.FetchedAt, "error": r.Error, "warnings": warns}, nil
 }
 
 type subscriptionInfo struct {

@@ -83,6 +83,9 @@ func TestCapabilitiesWrongCredentials(t *testing.T) {
 	if r.OK || r.Error == "" {
 		t.Errorf("wrong password accepted: %+v", r)
 	}
+	if r.Code != "Unauthenticated" {
+		t.Errorf("code %q, want Unauthenticated", r.Code)
+	}
 }
 
 func TestCapabilitiesUnreachable(t *testing.T) {
@@ -93,7 +96,7 @@ func TestCapabilitiesUnreachable(t *testing.T) {
 	port := lis.Addr().(*net.TCPAddr).Port
 	lis.Close() // nothing listens on this port now
 	r := Capabilities(context.Background(), "127.0.0.1", port, "u", "p")
-	if r.OK || r.Error == "" {
+	if r.OK || r.Error == "" || r.Code == "" {
 		t.Errorf("unreachable device: %+v", r)
 	}
 }

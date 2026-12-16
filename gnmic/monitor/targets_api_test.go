@@ -75,7 +75,7 @@ func TestApplyAndRollbackKickConsulSync(t *testing.T) {
 	}
 	kicks := 0
 	mux := http.NewServeMux()
-	registerManagerAPI(mux, m, func() { kicks++ })
+	registerManagerAPI(mux, m, func() { kicks++ }, nil)
 	if rec := do(t, mux, "POST", "/api/v1/apply", "", "s3cret"); rec.Code != http.StatusConflict || kicks != 0 {
 		t.Fatalf("apply without draft: %d, kicks %d", rec.Code, kicks)
 	}

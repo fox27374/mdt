@@ -8,11 +8,11 @@ rules:
     resources: ["configmaps"]
     verbs: ["get", "list", "create", "update", "patch"]
   # The admin Secret (password hash, must-change, token), the TLS Secret and the write-only values of the forms
-  # (mdt-credentials, mdt-otel), by name only: no list, and no other Secret (otel-env is not read by the monitor).
-  # They are created at the first start or the first write.
+  # (mdt-credentials, mdt-otel, mdt-netbox), by name only: no list, and no other Secret (otel-env is not read by the
+  # monitor). They are created at the first start or the first write.
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["mdt-admin", "mdt-tls", "mdt-credentials", "mdt-otel"]
+    resourceNames: ["mdt-admin", "mdt-tls", "mdt-credentials", "mdt-otel", "mdt-netbox"]
     verbs: ["get", "update"]
   # Test connection: the credentials of gnmic-env are read when mdt-credentials has none for the set. Read only.
   - apiGroups: [""]
