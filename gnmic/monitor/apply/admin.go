@@ -22,19 +22,20 @@ import (
 )
 
 const (
-	passwordKey   = "password"    // mdt-admin: bcrypt hash of the admin password
-	mustChangeKey = "must-change" // mdt-admin: "true" until the admin changes the first password
-	tlsSecret     = "mdt-tls"     // kubernetes.io/tls Secret: the manager's certificate
-	caMap         = "mdt-tls-ca"  // ConfigMap ca.crt: the certificate in use, for a Gateway BackendTLSPolicy
-	managedAnno   = "mdt/managed" // mdt-tls-ca annotation: "true" when the manager wrote it (it may then update it)
+	passwordKey   = "password"         // mdt-admin: bcrypt hash of the admin password
+	mustChangeKey = "must-change"      // mdt-admin: "true" until the admin changes the first password
+	initialKey    = "initial-password" // mdt-admin: the first plain password, until the admin changes it
+	tlsSecret     = "mdt-tls"          // kubernetes.io/tls Secret: the manager's certificate
+	caMap         = "mdt-tls-ca"       // ConfigMap ca.crt: the certificate in use, for a Gateway BackendTLSPolicy
+	managedAnno   = "mdt/managed"      // mdt-tls-ca annotation: "true" when the manager wrote it (it may then update it)
 )
 
 // ErrNoPassword is returned when the mdt-admin Secret has no password (the manager has not started yet).
 var ErrNoPassword = errors.New("admin password is not set up yet")
 
 // EnsureAdmin makes sure the mdt-admin Secret has a password hash. When it is missing, it generates a random
-// password, stores the hash with must-change=true and logs the plain password once. The log line is the only copy:
-// the hash is stored before the password is logged, so a later Init failure does not lose it.
+// password and stores the hash with must-change=true and the plain password under initial-password (read with kubectl).
+// The log line names the key; it does not contain the password. SetPassword deletes initial-password.
 func (m *Manager) EnsureAdmin(ctx context.Context) error {
 	data, err := m.readSecretData(ctx, adminSecret)
 	if err != nil {
@@ -51,10 +52,10 @@ func (m *Manager) EnsureAdmin(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := m.setSecretKeys(ctx, adminSecret, "", map[string][]byte{passwordKey: hash, mustChangeKey: []byte("true")}); err != nil {
+	if err := m.setSecretKeys(ctx, adminSecret, "", map[string][]byte{passwordKey: hash, mustChangeKey: []byte("true"), initialKey: []byte(pw)}); err != nil {
 		return err
 	}
-	log.Printf("mdt manager: first admin password: %s (change it at first login)", pw)
+	log.Printf("mdt manager: first admin password created; read it with: kubectl -n <ns> get secret mdt-admin -o jsonpath='{.data.initial-password}' | base64 -d")
 	return nil
 }
 
@@ -67,13 +68,13 @@ func (m *Manager) CheckPassword(ctx context.Context, pw string) (bool, error) {
 	return bcrypt.CompareHashAndPassword(hash, []byte(pw)) == nil, nil
 }
 
-// SetPassword stores pw as the admin password and clears must-change.
+// SetPassword stores pw as the admin password, clears must-change and deletes initial-password.
 func (m *Manager) SetPassword(ctx context.Context, pw string) error {
 	hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
-	return m.setSecretKeys(ctx, adminSecret, "", map[string][]byte{passwordKey: hash, mustChangeKey: []byte("false")})
+	return m.setSecretKeys(ctx, adminSecret, "", map[string][]byte{passwordKey: hash, mustChangeKey: []byte("false"), initialKey: nil})
 }
 
 // MustChange reports whether the admin has to change the password (the first password from EnsureAdmin).
@@ -156,11 +157,18 @@ func (m *Manager) readSecretData(ctx context.Context, name string) (map[string][
 	return s.Data, nil
 }
 
-// setSecretKeys sets keys in the Secret name, keeping its other keys. A missing Secret is created with typ.
+// setSecretKeys sets keys in the Secret name, keeping its other keys. A nil value deletes the key. A missing Secret is
+// created with typ.
 func (m *Manager) setSecretKeys(ctx context.Context, name, typ string, keys map[string][]byte) error {
 	s, err := m.cluster.GetSecret(ctx, name)
 	if errors.Is(err, kube.ErrNotFound) {
-		return m.cluster.CreateSecret(ctx, &kube.Secret{Metadata: kube.ObjectMeta{Name: name}, Type: typ, Data: keys})
+		data := map[string][]byte{}
+		for k, v := range keys {
+			if v != nil {
+				data[k] = v
+			}
+		}
+		return m.cluster.CreateSecret(ctx, &kube.Secret{Metadata: kube.ObjectMeta{Name: name}, Type: typ, Data: data})
 	}
 	if err != nil {
 		return err
@@ -169,7 +177,11 @@ func (m *Manager) setSecretKeys(ctx context.Context, name, typ string, keys map[
 		s.Data = map[string][]byte{}
 	}
 	for k, v := range keys {
-		s.Data[k] = v
+		if v == nil {
+			delete(s.Data, k)
+		} else {
+			s.Data[k] = v
+		}
 	}
 	s.Metadata.Name = name
 	return m.cluster.UpdateSecret(ctx, s)

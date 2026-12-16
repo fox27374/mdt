@@ -204,7 +204,7 @@ kubectl -n mdt port-forward svc/monitor 8080:8080   # then http://localhost:8080
 ```
 
 With the manager component (`gnmic/k8s/components/manager`) the monitor serves only HTTPS on 8443 behind a login. The
-first admin password is in the monitor log; see [Manager (preview)](gnmic/k8s/README.md#manager-preview).
+first admin password is in Secret `mdt-admin` (key `initial-password`); see [Manager (preview)](gnmic/k8s/README.md#manager-preview).
 
 The Kubernetes manifest leaves the podman-only settings (`LOCAL_HOST_NAME`, `HOSTS`, `CONTAINER_EXPORTERS`) unset, so
 the monitor shows no host or container rows there. The gnmic collector checks are off (`COLLECTORS` is empty) because the

@@ -37,14 +37,15 @@ func TestEnsureAdminFirstStartLogsOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	const prefix = "mdt manager: first admin password: "
-	i := strings.Index(out, prefix)
-	if i < 0 {
+	if !strings.Contains(out, "first admin password created") {
 		t.Fatalf("no first password line in log:\n%s", out)
 	}
-	pw := strings.SplitN(out[i+len(prefix):], " ", 2)[0]
+	pw := string(f.secrets["mdt-admin"].Data[initialKey])
 	if len(pw) < 20 {
-		t.Errorf("generated password has %d characters, want 20+", len(pw))
+		t.Errorf("initial-password has %d characters, want 20+", len(pw))
+	}
+	if strings.Contains(out, pw) {
+		t.Error("log contains the plain password")
 	}
 	if string(f.secrets["mdt-admin"].Data["token"]) != "tok" {
 		t.Error("token key was lost when the password was stored")
@@ -63,6 +64,9 @@ func TestEnsureAdminFirstStartLogsOnce(t *testing.T) {
 	if ok, _ := m.CheckPassword(context.Background(), pw); !ok {
 		t.Error("second start changed the password")
 	}
+	if string(f.secrets["mdt-admin"].Data[initialKey]) != pw {
+		t.Error("second start changed initial-password")
+	}
 }
 
 func TestSetPasswordClearsMustChange(t *testing.T) {
@@ -79,6 +83,9 @@ func TestSetPasswordClearsMustChange(t *testing.T) {
 	}
 	if _, ok := f.secrets["mdt-admin"]; !ok {
 		t.Error("mdt-admin was not created")
+	}
+	if _, ok := f.secrets["mdt-admin"].Data[initialKey]; ok {
+		t.Error("initial-password still set after SetPassword")
 	}
 }
 

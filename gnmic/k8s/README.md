@@ -113,14 +113,16 @@ back. Enable `./components/manager` in `kustomization.yaml` (with `otel` and `ta
 
 ```bash
 kubectl apply -k gnmic/k8s
-kubectl -n mdt logs deploy/monitor | grep "first admin password"
+kubectl -n mdt get secret mdt-admin -o jsonpath='{.data.initial-password}' | base64 -d; echo
 kubectl -n mdt port-forward svc/monitor 8443:8443
 ```
 
-Open https://localhost:8443 and log in as `admin` with the password from the log. The monitor logs it once, at its first
-start, and asks for a new one at the first login. The certificate is self-signed and created at the first start (Secret
+Open https://localhost:8443 and log in as `admin` with that password. The monitor creates it at its first start, keeps it
+in Secret `mdt-admin` under key `initial-password`, and asks for a new one at the first login. Changing the password
+deletes `initial-password`. The certificate is self-signed and created at the first start (Secret
 `mdt-tls`); to use your own, replace the Secret with a `kubernetes.io/tls` one and restart the monitor. If the first
-password is lost before the first login, delete Secret `mdt-admin` and restart the monitor: a new one is generated.
+password is lost before the first login, read `initial-password` again (it stays until the password is changed); if the
+Secret is deleted, restarting the monitor generates a new one.
 
 Scripts can use a Bearer token instead of the login: add a `token` key to Secret `mdt-admin` (without it, Bearer auth is
 off), then send `Authorization: Bearer <token>`:
