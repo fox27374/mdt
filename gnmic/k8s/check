@@ -308,7 +308,7 @@ done
 m="$tmp/manager-otel.yaml"
 expect "$m" Role monitor-manager 1 "manager role"
 expect "$m" RoleBinding monitor-manager 1 "manager rolebinding"
-want_rules=$'res=configmaps, names= verbs=get,list,create,update,patch,\nres=secrets, names=mdt-admin,mdt-tls,mdt-credentials,mdt-otel, verbs=get,update,\nres=secrets, names=gnmic-env, verbs=get,\nres=secrets, names= verbs=create,\nres=pods, names= verbs=list,\nres=deployments, names= verbs=get,patch,'
+want_rules=$'res=configmaps, names= verbs=get,list,create,update,patch,\nres=secrets, names=mdt-admin,mdt-tls,mdt-credentials,mdt-otel,mdt-netbox, verbs=get,update,\nres=secrets, names=gnmic-env, verbs=get,\nres=secrets, names= verbs=create,\nres=pods, names= verbs=list,\nres=deployments, names= verbs=get,patch,'
 [[ "$(role_rules "$m")" == "$want_rules" ]] || { echo "check: manager Role rules differ from rbac.yaml:" >&2; role_rules "$m" >&2; exit 1; }
 grep -Fq "kind: ServiceAccount" "$m" && awk '/^kind: RoleBinding$/{rb=1} rb && /^  name: monitor$/{ok=1} /^---$/{rb=0} END{exit !ok}' "$m" || { echo "check: manager RoleBinding has no subject monitor" >&2; exit 1; }
 grep -Eq "^ +- /app/config/mdt-consul.yaml\$" "$m" || { echo "check: manager gnmic args do not load mdt-consul.yaml" >&2; exit 1; }

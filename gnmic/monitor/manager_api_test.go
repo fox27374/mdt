@@ -114,7 +114,7 @@ func newAPIMust(t *testing.T, withToken, mustChange bool) (*http.ServeMux, *memC
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	registerManagerAPI(mux, m, nil)
+	registerManagerAPI(mux, m, nil, nil)
 	return mux, c
 }
 
@@ -285,7 +285,7 @@ func TestWritesReturnReasonBeforeInit(t *testing.T) {
 	mux := http.NewServeMux()
 	registerManagerAPI(mux, apply.New(&memCluster{secrets: map[string]*kube.Secret{
 		"mdt-admin": {Data: map[string][]byte{"token": []byte("s3cret")}},
-	}}, cat), nil)
+	}}, cat), nil, nil)
 	rec := do(t, mux, "PUT", "/api/v1/draft", "site: x\n", "s3cret")
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "not initialized") {
 		t.Errorf("PUT draft before Init: %d %s, want 503 with the reason", rec.Code, rec.Body)
@@ -301,5 +301,30 @@ func waitFor(t *testing.T, cond func() bool) {
 			t.Fatal("condition not met in time")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestNetBoxTokenIsWriteOnlyAndViewHasNoSecret(t *testing.T) {
+	mux, _ := newAPI(t, true)
+	const secret = "nb-token-value-never-echoed"
+	if rec := do(t, mux, "GET", "/api/v1/netbox/token", "", "s3cret"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"set":false`) {
+		t.Fatalf("token before the first write: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, mux, "PUT", "/api/v1/netbox/token", `{"token":""}`, "s3cret"); rec.Code != http.StatusBadRequest {
+		t.Errorf("empty token: %d", rec.Code)
+	}
+	if rec := do(t, mux, "PUT", "/api/v1/netbox/token", `{"token":"`+secret+`"}`, "s3cret"); rec.Code != http.StatusNoContent {
+		t.Fatalf("put token: %d %s", rec.Code, rec.Body)
+	}
+	rec := do(t, mux, "GET", "/api/v1/netbox/token", "", "s3cret")
+	if !strings.Contains(rec.Body.String(), `"set":true`) || strings.Contains(rec.Body.String(), secret) {
+		t.Fatalf("token after the write: %s", rec.Body)
+	}
+	rec = do(t, mux, "GET", "/api/v1/netbox", "", "s3cret")
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), secret) || !strings.Contains(rec.Body.String(), `"enabled":false`) {
+		t.Fatalf("netbox view: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, mux, "GET", "/api/v1/netbox", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("netbox view without login: %d", rec.Code)
 	}
 }

@@ -156,8 +156,9 @@ Collectors are the gnmic pods, found by the label `app=gnmic`.
 ### Forms in the browser
 
 Open https://localhost:8443/manager after the login (the status page at `/` has a Settings link). The page edits the
-draft in tabs: subscription profiles, credential sets, sites, targets, the matrix, platform defaults and the
-OpenTelemetry and Splunk settings. Below the tabs are the diff, Apply and the history with Rollback. A first-run wizard
+draft in tabs: subscription profiles, credential sets, sites, targets, NetBox, the matrix, platform defaults and the
+OpenTelemetry and Splunk settings. "Unsaved changes" appears next to Save draft while the page differs from the saved
+draft; the diff below shows the settings (targets, sites, assignments) before the rendered configs. Below the tabs are the diff, Apply and the history with Rollback. A first-run wizard
 opens while the history has no admin apply; Skip hides it. The add-on for an existing collector is at
 `/api/v1/render/otel-addon.yaml`.
 
@@ -187,9 +188,34 @@ The default profile with the platform's default set keeps its name `gnmi-<platfo
 `gnmi-<profile>--<set in lower case>`. A new pair adds a service to `mdt-consul.yaml` and restarts gnmic. Retagging a
 target to a pair already in use restarts nothing.
 
+### NetBox
+
+The manager imports the monitored devices from NetBox, the same selection the gnmic template used
+(`gnmic/config/netbox-targets.tmpl`): devices matching the filter (default `tag=monitoring&status=active`) with a primary
+IPv4 address and a `telemetry_profile` (IOS-XE, NX-OS, WLC or PAN-OS). The name is the device name in lower case. The
+site is the device's `telemetry_site`; without one the hostname rule applies. The NetBox site object is not used.
+Devices without an address or a known profile are skipped and counted.
+
+On the NetBox tab: enabled, URL, skip-verify (on by default: NetBox often has an internal certificate; turn it off once
+it matches the host), the filter, and the API token. The token is write-only: it is stored in Secret `mdt-netbox`
+(key `NETBOX_TOKEN`), and the Secret `gnmic-env` value is used when that one is empty. The API answers only whether it
+is set (`GET /api/v1/netbox/token`). Enabled, URL, skip-verify and the filter take effect with Apply; the token takes
+effect at once.
+
+The import runs every 5 minutes and on Sync now (`POST /api/v1/netbox/sync`). The last result is kept in ConfigMap
+`mdt-netbox-targets`. A failed fetch keeps the devices of the last good import and shows the error; the status view
+component `netbox` shows "N devices, M skipped, last sync <time>" or the error. Adding or removing a device in NetBox needs
+no Apply. A device's profile, credential set and site are set in the matrix (saved as `netbox-assignments` in the
+settings and applied with Apply); without an assignment it gets its platform's default profile and credential set.
+
+A NetBox device whose name a manual target also has is left out: the manual target wins, and the Targets tab warns.
+Do not keep a `targets.hcl` entry for a device that NetBox also provides. The manager does not overwrite a consul
+registration it does not manage (no `managed-by=mdt` meta), so such a device is reported as an error in the `targets`
+component.
+
 ### Consul registrations
 
-The manager registers the targets of the applied settings in consul through the agent API (`CONSUL_ADDR`, default
+The manager registers the applied targets, the manual ones and the NetBox devices, in consul through the agent API (`CONSUL_ADDR`, default
 `http://consul:8500`): service name = the target's gnmic service, id = the target name, meta `managed-by=mdt` and
 `site`. It does this every 60 s and right after each Apply or Rollback, and removes the registrations of targets the
 settings no longer have. The status view shows the result as component `targets` ("N registered, M errors").

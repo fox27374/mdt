@@ -16,6 +16,8 @@ import (
 	"gnmic-monitor/catalog"
 	"gnmic-monitor/consulsync"
 	"gnmic-monitor/kube"
+	"gnmic-monitor/netbox"
+	"gnmic-monitor/settings"
 )
 
 // env reads an environment variable, returning def if unset.
@@ -185,14 +187,31 @@ func main() {
 
 	// Start collectors in goroutines
 	var syncer *consulsync.Syncer
+	var importer *netbox.Importer
 	if mgr != nil {
 		go runManager(ctx, st, mgr, 60*time.Second)
-		// Targets of the applied settings are registered in consul every 60 s and after each apply.
-		syncer = consulsync.New(env("CONSUL_ADDR", "http://consul:8500"), mgr.Current,
-			func(ok bool, detail string) {
-				st.SetComponent(Component{Name: "targets", OK: ok, Detail: detail})
-			})
+		// Targets of the applied settings, with the NetBox import, are registered in consul every 60 s and after each apply.
+		// A NetBox read error fails the sync instead of deregistering the NetBox targets.
+		syncer = consulsync.New(env("CONSUL_ADDR", "http://consul:8500"), func(ctx context.Context) (settings.Settings, error) {
+			s, err := mgr.Current(ctx)
+			if err != nil {
+				return s, err
+			}
+			r, err := mgr.NetBoxResult(ctx)
+			if err != nil {
+				return s, err
+			}
+			s, _ = netbox.Effective(s, r, mgr.Catalog())
+			return s, nil
+		}, func(ok bool, detail string) {
+			st.SetComponent(Component{Name: "targets", OK: ok, Detail: detail})
+		})
 		go syncer.Run(ctx, 60*time.Second)
+		importer = netbox.New(mgr.Catalog(), mgr.Current, mgr.NetBoxToken, mgr.NetBoxResult, mgr.SaveNetBoxResult,
+			func(ok bool, detail string) {
+				st.SetComponent(Component{Name: "netbox", OK: ok, Detail: detail})
+			})
+		go importer.Run(ctx)
 	}
 	go RunAPI(ctx, st, collectors, poll)
 	go RunConfig(ctx, st, mdtConfig, 60*time.Second)
@@ -228,7 +247,8 @@ func main() {
 		w.Write([]byte("ok"))
 	})
 	if mgr != nil {
-		registerManagerAPI(mux, mgr, syncer.Kick)
+		kick := func() { syncer.Kick(); importer.Kick() } // after an apply or rollback
+		registerManagerAPI(mux, mgr, kick, importer)
 	}
 
 	// Start HTTP server

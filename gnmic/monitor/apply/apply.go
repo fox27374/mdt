@@ -199,6 +199,18 @@ func (m *Manager) Diff(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out strings.Builder
+	if m.draft != nil {
+		// The settings first: targets, sites and assignments change no rendered file.
+		cur, err := m.readData(ctx, settingsMap)
+		if err != nil {
+			return "", err
+		}
+		sb, err := settingsYAML(*m.draft)
+		if err != nil {
+			return "", err
+		}
+		out.WriteString(strings.Replace(Unified("settings", cur[settingsKey], string(sb)), "--- deployed/settings\n", "--- settings\n", 1))
+	}
 	pending, err := m.pending(ctx)
 	if err != nil {
 		return "", err

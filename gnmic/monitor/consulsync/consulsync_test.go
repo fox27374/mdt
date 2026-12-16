@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 
+	"gnmic-monitor/catalog"
+	"gnmic-monitor/netbox"
 	"gnmic-monitor/settings"
 )
 
@@ -155,5 +157,36 @@ func TestSettingsErrorIsReported(t *testing.T) {
 	}, func(bool, string) {})
 	if ok, d := y.Sync(context.Background()); ok || d != "settings: not initialized" {
 		t.Errorf("got %v %q", ok, d)
+	}
+}
+
+// The NetBox targets go through netbox.Effective, as the monitor feeds them: registered with the NetBox site and the
+// platform default while NetBox is on, deregistered when it is off.
+func TestSyncRegistersNetBoxTargetsOnlyWhileOn(t *testing.T) {
+	c, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, srv := newFake(t)
+	s := settingsWith()
+	s.TargetSource.NetBox.Enabled = true
+	r := netbox.Result{Targets: []netbox.Device{{Name: "site1-sw01", Address: "192.0.2.10", Platform: "iosxe", Site: "site1"}}}
+	eff, _ := netbox.Effective(s, r, c)
+	if ok, d := syncer(srv, &eff).Sync(context.Background()); !ok || d != "1 registered, 0 errors" {
+		t.Fatalf("sync on: ok=%v detail=%q", ok, d)
+	}
+	want := service{ID: "site1-sw01", Service: "gnmi-iosxe", Address: "192.0.2.10", Port: 57400,
+		Meta: map[string]string{"managed-by": "mdt", "site": "site1"}}
+	if !reflect.DeepEqual(f.services["site1-sw01"], want) {
+		t.Errorf("registration:\n got %+v\nwant %+v", f.services["site1-sw01"], want)
+	}
+
+	s.TargetSource.NetBox.Enabled = false
+	eff, _ = netbox.Effective(s, r, c)
+	if ok, d := syncer(srv, &eff).Sync(context.Background()); !ok || d != "0 registered, 0 errors" {
+		t.Fatalf("sync off: ok=%v detail=%q", ok, d)
+	}
+	if _, ok := f.services["site1-sw01"]; ok {
+		t.Error("NetBox off: the NetBox registration stayed")
 	}
 }

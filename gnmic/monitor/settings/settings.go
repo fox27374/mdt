@@ -29,6 +29,7 @@ type Settings struct {
 	Sites                map[string]Site                `yaml:"sites"`
 	Targets              []Target                       `yaml:"targets"`
 	TargetSource         TargetSource                   `yaml:"target-source"`
+	NetBoxAssignments    map[string]NetBoxAssignment    `yaml:"netbox-assignments,omitempty"` // NetBox device name -> choice
 	Otel                 Otel                           `yaml:"otel"`
 	// Profiles is the shape before the target model (2.8 and older): converted by Parse, never written.
 	Profiles map[string]Profile `yaml:"profiles,omitempty"`
@@ -69,15 +70,36 @@ type Target struct {
 	Site        string `yaml:"site,omitempty"`
 }
 
-// TargetSource says where devices come from besides the manual targets (types only for now).
+// NetBoxAssignment is the matrix choice for a NetBox device: its profile, credential set and site (empty: no site).
+// Without one, the platform default applies and the site is the device's telemetry_site.
+type NetBoxAssignment struct {
+	Profile     string `yaml:"profile"`
+	Credentials string `yaml:"credentials"`
+	Site        string `yaml:"site,omitempty"`
+}
+
+// TargetSource says where devices come from besides the manual targets.
 type TargetSource struct {
 	NetBox NetBox `yaml:"netbox"`
 }
 
-// NetBox is the device source in NetBox.
+// DefaultNetBoxFilter selects the devices the monitoring tag marks and that are active.
+const DefaultNetBoxFilter = "tag=monitoring&status=active"
+
+// NetBox is the device source in NetBox. The API token is not here: it is in the mdt-netbox Secret.
 type NetBox struct {
 	URL     string `yaml:"url"`
 	Enabled bool   `yaml:"enabled"`
+	// SkipVerify turns the certificate check off. On by default: NetBox often has an internal certificate
+	// that does not match NETBOX_URL. Turn it off once the certificate matches the host.
+	SkipVerify bool   `yaml:"skip-verify"`
+	Filter     string `yaml:"filter"` // query of GET /api/dcim/devices/ without limit
+}
+
+// defaultTargetSource is the target source of a new settings file. Parse starts from it, so a file from before a
+// field existed keeps the field's default.
+func defaultTargetSource() TargetSource {
+	return TargetSource{NetBox: NetBox{SkipVerify: true, Filter: DefaultNetBoxFilter}}
 }
 
 // Otel is the Splunk side of the bundled collector and the add-on.
@@ -121,6 +143,7 @@ func Default() Settings {
 		PlatformDefaults:     map[string]PlatformDefault{},
 		SubscriptionProfiles: map[string]SubscriptionProfile{},
 		Sites:                map[string]Site{},
+		TargetSource:         defaultTargetSource(),
 		Otel: Otel{
 			Enabled: true, Syslog: true, DialOut: true, PANTimezone: "Europe/Vienna",
 			Indexes: Indexes{Metrics: "cisco_metrics", Syslog: "cisco_syslog", PAN: "pan_logs"},
@@ -300,6 +323,22 @@ func (s Settings) Validate(c *catalog.Catalog) error {
 			}
 		}
 	}
+	for _, name := range sortedKeys(s.NetBoxAssignments) {
+		a := s.NetBoxAssignments[name]
+		field := "netbox-assignments." + name
+		if !hostName.MatchString(name) {
+			bad("%s: name must be a lower case host name", field)
+		}
+		if _, ok := s.SubscriptionProfiles[a.Profile]; !ok {
+			bad("%s.profile: %q is not a subscription profile", field, a.Profile)
+		}
+		if _, ok := s.CredentialSets[a.Credentials]; !ok {
+			bad("%s.credentials: %q is not a credential set", field, a.Credentials)
+		}
+		if _, ok := s.Sites[a.Site]; a.Site != "" && !ok {
+			bad("%s.site: %q is not a site", field, a.Site)
+		}
+	}
 	if s.TargetSource.NetBox.Enabled {
 		if err := checkURL(s.TargetSource.NetBox.URL); err != nil {
 			bad("target-source.netbox.url: %v", err)
@@ -340,7 +379,7 @@ func Load(path string) (Settings, error) {
 // model is converted: each platform's subscriptions become its <platform>-default profile, and its credential set
 // the platform default. A target without a port gets the platform's port.
 func Parse(b []byte) (Settings, error) {
-	var s Settings
+	s := Settings{TargetSource: defaultTargetSource()}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	if err := dec.Decode(&s); err != nil {

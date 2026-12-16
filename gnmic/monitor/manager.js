@@ -1,4 +1,4 @@
-// The manager page (ADR 0001, phases 3b and 4a): forms on the draft, the diff, Apply, history and the write-only values.
+// The manager page (ADR 0001, phases 3b, 4a and 4b): forms on the draft, the diff, Apply, history and the write-only values.
 // The draft is edited as JSON (GET /api/v1/draft?format=json); the API takes it back as JSON too. Secret values go
 // straight to their endpoints and are never kept in this page after the request.
 "use strict";
@@ -8,6 +8,9 @@ const state = {
 	draft: null,
 	creds: [], // [{name, set}] from GET /api/v1/credentials
 	tokenSet: false,
+	netbox: { enabled: false, targets: [], skipped: 0, fetchedAt: "", error: "", warnings: [] }, // GET /api/v1/netbox
+	netboxToken: false,
+	savedDraft: "", // the draft as the server last had it (JSON): the "Unsaved changes" check
 	history: [],
 	diff: "",
 	user: "",
@@ -18,6 +21,7 @@ const state = {
 	selected: new Set(), // target names selected in the matrix
 	matrixPlatform: "",
 	matrixSite: "",
+	matrixSource: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -173,26 +177,38 @@ $("logoutBtn").addEventListener("click", run(async () => {
 // --- loading -------------------------------------------------------------------------------------------------------
 
 async function loadAll() {
-	const [catalog, draft] = await Promise.all([api("GET", "/api/v1/catalog"), api("GET", "/api/v1/draft?format=json")]);
-	state.catalog = catalog;
-	state.draft = draft;
-	ensureShape();
+	state.catalog = await api("GET", "/api/v1/catalog");
+	await loadDraft();
 	await refreshStatus();
 	renderAll();
 }
 
-// refreshStatus reads what the server holds besides the draft: credential status, token status, history and diff.
+// loadDraft reads the server's draft (the applied settings without one) and marks it as saved.
+async function loadDraft() {
+	state.draft = await api("GET", "/api/v1/draft?format=json");
+	ensureShape();
+	state.savedDraft = JSON.stringify(state.draft);
+}
+
+// refreshStatus reads what the server holds besides the draft: credential status, token status, history, diff, NetBox.
 async function refreshStatus() {
-	const [creds, tok, hist, diff] = await Promise.all([
+	const [creds, tok, hist, diff, nbTok] = await Promise.all([
 		api("GET", "/api/v1/credentials"),
 		api("GET", "/api/v1/otel/token"),
 		api("GET", "/api/v1/history"),
 		api("GET", "/api/v1/diff"),
+		api("GET", "/api/v1/netbox/token"),
 	]);
 	state.creds = creds;
 	state.tokenSet = tok.set;
 	state.history = hist;
 	state.diff = diff;
+	state.netboxToken = nbTok.set;
+	await refreshNetBox();
+}
+
+async function refreshNetBox() {
+	state.netbox = await api("GET", "/api/v1/netbox");
 }
 
 // ensureShape fills in the parts of the draft the forms write to.
@@ -203,6 +219,9 @@ function ensureShape() {
 	d["platform-defaults"] = d["platform-defaults"] || {};
 	d.sites = d.sites || {};
 	d.targets = d.targets || [];
+	d["target-source"] = d["target-source"] || {};
+	d["target-source"].netbox = d["target-source"].netbox || {};
+	d["netbox-assignments"] = d["netbox-assignments"] || {};
 	d.otel = d.otel || {};
 	d.otel.indexes = d.otel.indexes || {};
 }
@@ -214,12 +233,15 @@ async function refreshDiff() {
 // putDraft saves the form state as the draft. Every action that depends on the server's draft calls it first.
 async function putDraft() {
 	await api("PUT", "/api/v1/draft", state.draft);
+	state.savedDraft = JSON.stringify(state.draft);
 	await refreshDiff();
+	await refreshNetBox();
 }
 
 // --- helpers on the draft ------------------------------------------------------------------------------------------
 
 const profiles = () => state.draft["subscription-profiles"];
+const assignments = () => state.draft["netbox-assignments"];
 const sitesOf = () => state.draft.sites;
 const sets = () => Object.keys(state.draft["credential-sets"]).sort();
 const platformOf = (name) => state.catalog.profiles.find((p) => p.name === name);
@@ -231,9 +253,13 @@ function profilesFor(platform) {
 	return Object.keys(profiles()).filter((n) => profiles()[n].platform === platform).sort();
 }
 
-// profileUsers and siteUsers name the targets and platform defaults that refer to a profile, site or set.
+// profileUsers, siteUsers and setUsers name the targets, NetBox devices and platform defaults that refer to a profile,
+// site or set.
 function profileUsers(name) {
 	const users = state.draft.targets.filter((t) => t.profile === name).map((t) => "target " + t.name);
+	for (const [device, a] of Object.entries(assignments())) {
+		if (a.profile === name) users.push("NetBox device " + device);
+	}
 	for (const [platform, d] of Object.entries(state.draft["platform-defaults"])) {
 		if (d.profile === name) users.push("platform default " + platform);
 	}
@@ -241,11 +267,18 @@ function profileUsers(name) {
 }
 
 function siteUsers(name) {
-	return state.draft.targets.filter((t) => t.site === name).map((t) => "target " + t.name);
+	const users = state.draft.targets.filter((t) => t.site === name).map((t) => "target " + t.name);
+	for (const [device, a] of Object.entries(assignments())) {
+		if (a.site === name) users.push("NetBox device " + device);
+	}
+	return users;
 }
 
 function setUsers(name) {
 	const users = state.draft.targets.filter((t) => t.credentials === name).map((t) => "target " + t.name);
+	for (const [device, a] of Object.entries(assignments())) {
+		if (a.credentials === name) users.push("NetBox device " + device);
+	}
 	for (const [platform, d] of Object.entries(state.draft["platform-defaults"])) {
 		if (d.credentials === name) users.push("platform default " + platform);
 	}
@@ -260,6 +293,7 @@ function renderAll() {
 	renderCredentials();
 	renderSites();
 	renderTargets();
+	renderNetBox();
 	renderMatrix();
 	renderDefaults();
 	renderOtel();
@@ -340,6 +374,9 @@ async function renameProfile(oldName, newName) {
 	for (const t of state.draft.targets) {
 		if (t.profile === oldName) t.profile = newName;
 	}
+	for (const a of Object.values(assignments())) {
+		if (a.profile === oldName) a.profile = newName;
+	}
 	for (const d of Object.values(state.draft["platform-defaults"])) {
 		if (d.profile === oldName) d.profile = newName;
 	}
@@ -386,6 +423,9 @@ function renameSet(oldName, newName) {
 	}
 	for (const t of state.draft.targets) {
 		if (t.credentials === oldName) t.credentials = newName;
+	}
+	for (const a of Object.values(assignments())) {
+		if (a.credentials === oldName) a.credentials = newName;
 	}
 	const entry = state.creds.find((c) => c.name === oldName);
 	if (entry) entry.name = newName;
@@ -470,6 +510,9 @@ function siteCard(name, site) {
 		for (const t of state.draft.targets) {
 			if (t.site === name) t.site = to;
 		}
+		for (const a of Object.values(assignments())) {
+			if (a.site === name) a.site = to;
+		}
 		renderAll();
 	}));
 	const desc = h("input", { type: "text", value: site.description || "", "aria-label": "description of " + name });
@@ -497,14 +540,46 @@ $("addSiteBtn").addEventListener("click", run(async () => {
 
 // --- targets -------------------------------------------------------------------------------------------------------
 
+// allTargets are the manual targets of the draft and the NetBox devices the import resolved (read-only, with their
+// effective values). A NetBox device whose name a manual target has is left out, as the server does.
+function allTargets() {
+	const manual = state.draft.targets.map((t) => ({ source: "manual", t }));
+	const names = new Set(state.draft.targets.map((t) => t.name));
+	const netbox = state.netbox.targets.filter((t) => !names.has(t.name)).map((t) => ({ source: "NetBox", t }));
+	return [...manual, ...netbox];
+}
+
 function renderTargets() {
 	const body = $("targetsBody");
-	body.replaceChildren(...state.draft.targets.map((t, i) => targetRow(t, i)));
-	if (!state.draft.targets.length) body.append(h("tr", {}, h("td", { colspan: 6, class: "muted", text: "No target yet." })));
+	const rows = allTargets();
+	body.replaceChildren(...rows.map((e, i) => (e.source === "manual" ? targetRow(e.t, i) : netboxTargetRow(e.t))));
+	if (!rows.length) body.append(h("tr", {}, h("td", { colspan: 8, class: "muted", text: "No target yet." })));
 	$("newTargetPlatform").replaceChildren(...platformNames().map((p) => h("option", { value: p, text: p })));
 }
 
-// targetRow is one target. Changing the platform moves the port and the profile with it when they were the old
+// probeText is the short text of a failed probe; the raw error goes into the tooltip.
+function probeText(r, t) {
+	if (r.code === "DeadlineExceeded" || r.code === "Unavailable") return `no answer from ${t.address}:${t.port} within 10 s`;
+	if (r.code === "Unauthenticated") return `login failed (credential set ${t.credentials})`;
+	return r.error;
+}
+
+// probeCell is the Test connection button of a target and the line its result is written to.
+function probeCell(t) {
+	const result = h("span", { class: "muted" });
+	const test = h("button", { type: "button", text: "Test connection", onclick: run(async () => {
+		result.className = "muted";
+		result.textContent = "testing…";
+		result.title = "";
+		const r = await api("POST", "/api/v1/targets/test", { address: t.address, port: t.port, platform: t.platform, credentials: t.credentials });
+		result.className = r.ok ? "test-result ok" : "test-result fail";
+		result.textContent = r.ok ? `ok: gNMI ${r.gnmiVersion || "?"}, ${r.models} models` : `failed: ${probeText(r, t)}`;
+		result.title = r.ok ? "" : r.error;
+	}) });
+	return h("div", { class: "row" }, test, result);
+}
+
+// targetRow is one manual target. Changing the platform moves the port and the profile with it when they were the old
 // platform's defaults.
 function targetRow(t, i) {
 	const nameIn = h("input", { type: "text", value: t.name, "aria-label": "name of target " + (i + 1) });
@@ -521,14 +596,6 @@ function targetRow(t, i) {
 	addr.addEventListener("input", () => { t.address = addr.value.trim(); });
 	const port = h("input", { type: "text", value: t.port, "aria-label": "port of " + t.name, size: 6 });
 	port.addEventListener("input", () => { t.port = parseInt(port.value, 10) || 0; });
-	const result = h("span", { class: "muted" });
-	const test = h("button", { type: "button", text: "Test connection", onclick: run(async () => {
-		result.className = "muted";
-		result.textContent = "testing…";
-		const r = await api("POST", "/api/v1/targets/test", { address: t.address, port: t.port, platform: t.platform, credentials: t.credentials });
-		result.className = r.ok ? "test-result ok" : "test-result fail";
-		result.textContent = r.ok ? `ok: gNMI ${r.gnmiVersion || "?"}, ${r.models} models` : `failed: ${r.error}`;
-	}) });
 	const remove = h("button", { type: "button", text: "Remove", onclick: () => {
 		state.selected.delete(t.name);
 		state.draft.targets.splice(i, 1);
@@ -549,8 +616,23 @@ function targetRow(t, i) {
 			renderAll();
 		})),
 		h("td", {}, port),
-		h("td", {}, h("div", { class: "row" }, test, result)),
+		h("td", { text: t.site || "(hostname)" }),
+		h("td", { text: "manual" }),
+		h("td", {}, probeCell(t)),
 		h("td", {}, remove));
+}
+
+// netboxTargetRow is a device from NetBox: read-only here (its profile, credential set and site are set in the matrix).
+function netboxTargetRow(t) {
+	return h("tr", { "data-field": "netbox" },
+		h("td", { text: t.name }),
+		h("td", { text: t.address }),
+		h("td", { text: t.platform }),
+		h("td", { text: t.port }),
+		h("td", { text: t.site || "(hostname)" }),
+		h("td", { text: "NetBox" }),
+		h("td", {}, probeCell(t)),
+		h("td", {}));
 }
 
 $("addTargetBtn").addEventListener("click", run(async () => {
@@ -569,32 +651,76 @@ $("addTargetBtn").addEventListener("click", run(async () => {
 	renderAll();
 }));
 
+// --- netbox --------------------------------------------------------------------------------------------------------
+
+// syncText is the line under Sync now: the last import, or its error with the devices kept.
+function syncText() {
+	const n = state.netbox;
+	if (!n.enabled) return "NetBox is off in the draft.";
+	if (n.error) return `error: ${n.error}; keeping ${n.targets.length} devices (last sync ${new Date(n.fetchedAt).toLocaleString()})`;
+	if (!n.fetchedAt || n.fetchedAt.startsWith("0001")) return "never imported";
+	return `${n.targets.length} devices, ${n.skipped} skipped, last sync ${new Date(n.fetchedAt).toLocaleString()}`;
+}
+
+function renderNetBox() {
+	const n = state.draft["target-source"].netbox;
+	const tokenInput = h("input", { type: "password", autocomplete: "new-password", "aria-label": "NetBox API token" });
+	const saveToken = h("button", { type: "button", text: "Save token", onclick: run(async () => {
+		await api("PUT", "/api/v1/netbox/token", { token: tokenInput.value });
+		tokenInput.value = "";
+		state.netboxToken = (await api("GET", "/api/v1/netbox/token")).set;
+		setStatus("NetBox token saved; Sync now uses it");
+		renderNetBox();
+	}) });
+	const sync = h("button", { type: "button", text: "Sync now", onclick: run(async () => {
+		state.netbox = await api("POST", "/api/v1/netbox/sync");
+		renderAll();
+		setStatus("NetBox import done");
+	}) });
+	$("netbox").replaceChildren(
+		h("div", { class: "row" },
+			boolField("Enabled", n, "enabled", "target-source.netbox.enabled"),
+			boolField("Skip TLS verify", n, "skip-verify", "target-source.netbox.skip-verify")),
+		h("div", { class: "row" },
+			textField("URL", n, "url", "target-source.netbox.url"),
+			textField("Filter", n, "filter", "target-source.netbox.filter")),
+		h("div", { class: "row" }, h("span", { text: "API token " }), tokenInput, saveToken,
+			h("span", { class: state.netboxToken ? "status" : "muted", text: state.netboxToken ? "set" : "not set" })),
+		h("div", { class: "row" }, sync, h("span", { class: "muted", text: syncText() })),
+		state.netbox.warnings.map((w) => h("div", { class: "field-error", text: w })),
+		h("p", { class: "muted", text: "Enabled, URL, skip-verify and the filter take effect with Apply. Sync now imports with the applied settings. Devices come and go with NetBox and need no Apply; a device's profile, credential set and site are set in the matrix." }));
+}
+
 // --- matrix --------------------------------------------------------------------------------------------------------
 
-// matrixRows are the targets the filters show.
-function matrixRows() {
-	return state.draft.targets.filter((t) => (!state.matrixPlatform || t.platform === state.matrixPlatform)
-		&& (!state.matrixSite || (state.matrixSite === NONE ? !t.site : t.site === state.matrixSite)));
+// matrixEntries are the rows the filters show: platform, site and source.
+function matrixEntries() {
+	return allTargets().filter(({ source, t }) => (!state.matrixPlatform || t.platform === state.matrixPlatform)
+		&& (!state.matrixSite || (state.matrixSite === NONE ? !t.site : t.site === state.matrixSite))
+		&& (!state.matrixSource || state.matrixSource === source));
 }
 
 function renderMatrix() {
 	const platformOpts = [["", "all platforms"], ...platformNames().map((p) => [p, p])];
 	const siteOpts = [["", "all sites"], [NONE, "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
+	const sourceOpts = [["", "all sources"], ["manual", "manual"], ["NetBox", "NetBox"]];
 	$("matrixPlatform").replaceChildren(...platformOpts.map(([v, t]) => h("option", { value: v, text: t, selected: v === state.matrixPlatform })));
 	$("matrixSite").replaceChildren(...siteOpts.map(([v, t]) => h("option", { value: v, text: t, selected: v === state.matrixSite })));
+	$("matrixSource").replaceChildren(...sourceOpts.map(([v, t]) => h("option", { value: v, text: t, selected: v === state.matrixSource })));
 	$("matrixPlatform").onchange = (e) => { state.matrixPlatform = e.target.value; renderMatrix(); };
 	$("matrixSite").onchange = (e) => { state.matrixSite = e.target.value; renderMatrix(); };
+	$("matrixSource").onchange = (e) => { state.matrixSource = e.target.value; renderMatrix(); };
 
-	const rows = matrixRows();
+	const rows = matrixEntries();
 	const body = $("matrixBody");
-	body.replaceChildren(...rows.map((t) => matrixRow(t)));
-	if (!rows.length) body.append(h("tr", {}, h("td", { colspan: 6, class: "muted", text: "No target matches the filters." })));
+	body.replaceChildren(...rows.map((e) => matrixRow(e)));
+	if (!rows.length) body.append(h("tr", {}, h("td", { colspan: 7, class: "muted", text: "No target matches the filters." })));
 	const all = $("matrixAll");
-	all.checked = rows.length > 0 && rows.every((t) => state.selected.has(t.name));
+	all.checked = rows.length > 0 && rows.every((e) => state.selected.has(e.t.name));
 	all.onchange = () => {
-		for (const t of rows) {
-			if (all.checked) state.selected.add(t.name);
-			else state.selected.delete(t.name);
+		for (const e of rows) {
+			if (all.checked) state.selected.add(e.t.name);
+			else state.selected.delete(e.t.name);
 		}
 		renderMatrix();
 	};
@@ -602,22 +728,33 @@ function renderMatrix() {
 	renderBulk();
 }
 
-function matrixRow(t) {
+// assignNetBox saves the matrix choice of a NetBox device as its netbox-assignments entry (in the draft).
+function assignNetBox(t) {
+	state.draft["netbox-assignments"][t.name] = { profile: t.profile, credentials: t.credentials, ...(t.site ? { site: t.site } : {}) };
+}
+
+// matrixRow is one target. A NetBox device's change is saved as its assignment; a manual target is its draft object.
+function matrixRow({ source, t }) {
 	const box = h("input", { type: "checkbox", checked: state.selected.has(t.name), "aria-label": "select " + t.name });
 	box.addEventListener("change", () => {
 		if (box.checked) state.selected.add(t.name);
 		else state.selected.delete(t.name);
 		renderMatrix();
 	});
+	const save = (fn) => (v) => {
+		fn(v);
+		if (source === "NetBox") assignNetBox(t);
+	};
 	const profileOpts = profilesFor(t.platform).map((p) => [p, p]);
 	const siteOpts = [["", "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
-	return h("tr", {},
+	return h("tr", { "data-field": source === "NetBox" ? "netbox" : "targets" },
 		h("td", {}, box),
 		h("td", { text: t.name }),
 		h("td", { text: t.platform }),
-		h("td", {}, profileOpts.length ? select("profile of " + t.name, profileOpts, t.profile, (v) => { t.profile = v; }) : h("span", { class: "muted", text: "no profile for " + t.platform })),
-		h("td", {}, select("credential set of " + t.name, sets().map((s) => [s, s]), t.credentials, (v) => { t.credentials = v; })),
-		h("td", {}, select("site of " + t.name, siteOpts, t.site || "", (v) => { t.site = v; })));
+		h("td", {}, profileOpts.length ? select("profile of " + t.name, profileOpts, t.profile, save((v) => { t.profile = v; })) : h("span", { class: "muted", text: "no profile for " + t.platform })),
+		h("td", {}, select("credential set of " + t.name, sets().map((s) => [s, s]), t.credentials, save((v) => { t.credentials = v; }))),
+		h("td", {}, select("site of " + t.name, siteOpts, t.site || "", save((v) => { t.site = v; }))),
+		h("td", { text: source }));
 }
 
 // renderBulk fills the bulk choices: every profile (with its platform), every set, every site.
@@ -637,7 +774,7 @@ $("bulkApplyBtn").addEventListener("click", run(async () => {
 	if (!state.selected.size) throw new ApiError(400, ["matrix: no target selected"]);
 	let changed = 0;
 	let skipped = 0;
-	for (const t of state.draft.targets) {
+	for (const { source, t } of allTargets()) {
 		if (!state.selected.has(t.name)) continue;
 		if (pr !== KEEP) {
 			if (profiles()[pr].platform !== t.platform) {
@@ -648,6 +785,7 @@ $("bulkApplyBtn").addEventListener("click", run(async () => {
 		}
 		if (cr !== KEEP) t.credentials = cr;
 		if (si !== KEEP) t.site = si === NONE ? "" : si;
+		if (source === "NetBox") assignNetBox(t);
 		changed++;
 	}
 	renderAll();
@@ -730,7 +868,26 @@ function renderOtel() {
 
 function renderChanges() {
 	$("diff").textContent = state.diff || "No pending changes.";
+	updateDirty();
 }
+
+// hasUnsaved: the page's draft differs from the one the server has (every edit, before Save draft).
+function hasUnsaved() {
+	return state.draft !== null && JSON.stringify(state.draft) !== state.savedDraft;
+}
+
+function updateDirty() {
+	$("dirty").hidden = !hasUnsaved();
+}
+
+// Edits of the forms change the draft in place; the page marks them, and the leave-page guard asks before a reload.
+document.addEventListener("input", updateDirty);
+document.addEventListener("change", updateDirty);
+window.addEventListener("beforeunload", (e) => {
+	if (!hasUnsaved()) return;
+	e.preventDefault();
+	e.returnValue = "";
+});
 
 $("saveDraftBtn").addEventListener("click", run(async () => {
 	await putDraft();
@@ -741,8 +898,7 @@ $("saveDraftBtn").addEventListener("click", run(async () => {
 const applyNow = run(async () => {
 	await putDraft();
 	const entry = await api("POST", "/api/v1/apply");
-	state.draft = await api("GET", "/api/v1/draft?format=json");
-	ensureShape();
+	await loadDraft();
 	await refreshStatus();
 	renderAll();
 	setStatus("applied: " + entry.summary);

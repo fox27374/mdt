@@ -3,7 +3,7 @@
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>gNMIc Monitor Settings</title>
+	<title>mdt Settings</title>
 	<style>
 		:root {
 			color-scheme: dark;
@@ -172,6 +172,7 @@
 		th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 
 		.status { color: var(--ok); margin-left: 8px; }
+		.dirty { color: var(--warn); margin-left: 8px; font-weight: 500; }
 		.test-result.ok { color: var(--ok); }
 		.test-result.fail { color: var(--error); }
 
@@ -233,6 +234,7 @@
 				<button type="button" role="tab" data-tab="credentials" aria-selected="false">Credential sets</button>
 				<button type="button" role="tab" data-tab="sites" aria-selected="false">Sites</button>
 				<button type="button" role="tab" data-tab="targets" aria-selected="false">Targets</button>
+				<button type="button" role="tab" data-tab="netbox" aria-selected="false">NetBox</button>
 				<button type="button" role="tab" data-tab="matrix" aria-selected="false">Matrix</button>
 				<button type="button" role="tab" data-tab="defaults" aria-selected="false">Platform defaults</button>
 				<button type="button" role="tab" data-tab="otel" aria-selected="false">OpenTelemetry and Splunk</button>
@@ -280,10 +282,10 @@
 
 			<section data-tab="targets" hidden>
 				<h2>Targets</h2>
-				<p class="muted">Devices to monitor. The port defaults to the platform's port. Test connection runs a gNMI Capabilities call with the target's credential set. Targets take effect with the next Apply and are registered in consul.</p>
+				<p class="muted">Devices to monitor. The port defaults to the platform's port. Test connection runs a gNMI Capabilities call with the target's credential set. Manual targets take effect with the next Apply and are registered in consul. NetBox devices (source NetBox) are read-only here: set their profile, credential set and site in the matrix.</p>
 				<div class="table-wrapper">
 					<table>
-						<thead><tr><th>Name</th><th>Address</th><th>Platform</th><th>Port</th><th>Test connection</th><th></th></tr></thead>
+						<thead><tr><th>Name</th><th>Address</th><th>Platform</th><th>Port</th><th>Site</th><th>Source</th><th>Test connection</th><th></th></tr></thead>
 						<tbody id="targetsBody"></tbody>
 					</table>
 				</div>
@@ -298,17 +300,24 @@
 				</div>
 			</section>
 
+			<section data-tab="netbox" hidden>
+				<h2>NetBox</h2>
+				<p class="muted">The devices tagged for monitoring are imported every 5 minutes and on Sync now. A device needs a primary IPv4 address and a telemetry_profile; the others are skipped and counted.</p>
+				<div id="netbox"></div>
+			</section>
+
 			<section data-tab="matrix" hidden>
 				<h2>Matrix</h2>
-				<p class="muted">One row per target: its subscription profile (of its platform), credential set and site. Select rows and assign the bulk values below them.</p>
+				<p class="muted">One row per target, manual or from NetBox: its subscription profile (of its platform), credential set and site. Select rows and assign the bulk values below them.</p>
 				<div class="row">
 					<label>Platform <select id="matrixPlatform" aria-label="filter by platform"></select></label>
 					<label>Site <select id="matrixSite" aria-label="filter by site"></select></label>
+					<label>Source <select id="matrixSource" aria-label="filter by source"></select></label>
 					<span class="muted" id="matrixCount"></span>
 				</div>
 				<div class="table-wrapper">
 					<table>
-						<thead><tr><th><input type="checkbox" id="matrixAll" aria-label="select all shown targets"></th><th>Name</th><th>Platform</th><th>Subscription profile</th><th>Credential set</th><th>Site</th></tr></thead>
+						<thead><tr><th><input type="checkbox" id="matrixAll" aria-label="select all shown targets"></th><th>Name</th><th>Platform</th><th>Subscription profile</th><th>Credential set</th><th>Site</th><th>Source</th></tr></thead>
 						<tbody id="matrixBody"></tbody>
 					</table>
 				</div>
@@ -339,6 +348,7 @@
 				<h2>Changes</h2>
 				<div class="row">
 					<button type="button" id="saveDraftBtn">Save draft</button>
+					<span class="dirty" id="dirty" hidden>Unsaved changes</span>
 					<button type="button" id="applyBtn" class="primary">Apply</button>
 					<span class="status" id="status"></span>
 				</div>

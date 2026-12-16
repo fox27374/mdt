@@ -233,3 +233,44 @@ func TestLoadRejectsUnknownField(t *testing.T) {
 func writeFile(path, text string) error {
 	return os.WriteFile(path, []byte(text), 0o600)
 }
+
+func TestNetBoxDefaultsSurviveParse(t *testing.T) {
+	// A settings file from before skip-verify and filter existed keeps their defaults.
+	s, err := Parse([]byte("target-source:\n  netbox:\n    enabled: true\n    url: https://netbox.example.com\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := s.TargetSource.NetBox; !n.SkipVerify || n.Filter != DefaultNetBoxFilter || !n.Enabled {
+		t.Errorf("netbox %+v, want skip-verify on and the default filter", n)
+	}
+	s, err = Parse([]byte("target-source:\n  netbox:\n    skip-verify: false\n    filter: tag=other\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := s.TargetSource.NetBox; n.SkipVerify || n.Filter != "tag=other" {
+		t.Errorf("explicit values lost: %+v", n)
+	}
+	if !Default().TargetSource.NetBox.SkipVerify {
+		t.Error("Default: skip-verify off")
+	}
+}
+
+func TestValidateNetBoxAssignments(t *testing.T) {
+	c := mustCatalog(t)
+	s := Default()
+	s.NetBoxAssignments = map[string]NetBoxAssignment{
+		"site1-sw01": {Profile: "iosxe-default", Credentials: "SWITCH", Site: "branch1"},
+	}
+	if err := s.Validate(c); err == nil || !strings.Contains(err.Error(), "netbox-assignments.site1-sw01.site") {
+		t.Fatalf("unknown site: %v", err)
+	}
+	s.Sites = map[string]Site{"branch1": {}}
+	if err := s.Validate(c); err != nil {
+		t.Fatalf("valid assignment: %v", err)
+	}
+	s.NetBoxAssignments["site1-sw01"] = NetBoxAssignment{Profile: "nope", Credentials: "NOPE"}
+	err := s.Validate(c)
+	if err == nil || !strings.Contains(err.Error(), "netbox-assignments.site1-sw01.profile") || !strings.Contains(err.Error(), "netbox-assignments.site1-sw01.credentials") {
+		t.Fatalf("bad profile and set: %v", err)
+	}
+}

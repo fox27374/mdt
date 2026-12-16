@@ -25,8 +25,8 @@ func TestUIHandler(t *testing.T) {
 		}
 
 		body := w.Body.String()
-		if !strings.Contains(body, "<title>gNMIc Monitor</title>") {
-			t.Error("expected body to contain '<title>gNMIc Monitor</title>'")
+		if !strings.Contains(body, "<title>mdt</title>") {
+			t.Error("expected body to contain '<title>mdt</title>'")
 		}
 
 		if !strings.Contains(body, "/api/status") {
