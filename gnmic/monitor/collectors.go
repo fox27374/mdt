@@ -40,8 +40,6 @@ func podCollectors(kc *kube.Client, selector string) func() []Collector {
 				cols = append(cols, Collector{Name: p.Metadata.Name, URL: "http://" + net.JoinHostPort(p.Status.PodIP, gnmicAPIPort)})
 			}
 		}
-		// shortcut: a deleted pod's collector check stays in the store until the monitor restarts, upgrade: drop the
-		// components of collectors that left the list.
 		last = cols
 		return cols
 	}

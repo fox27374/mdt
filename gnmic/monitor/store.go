@@ -126,6 +126,16 @@ func (s *Store) SetComponent(c Component) {
 	s.components[c.Name] = c
 }
 
+// RemoveCollector drops what a collector left in the store: its check, its targets and its scraped responses.
+func (s *Store) RemoveCollector(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.components, "collector "+name)
+	delete(s.targets, name)
+	delete(s.responses, name)
+}
+
 // SetHost inserts or replaces the host state with the same Name.
 func (s *Store) SetHost(h HostState) {
 	s.mu.Lock()

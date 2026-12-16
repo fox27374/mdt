@@ -136,11 +136,25 @@ func (m *Manager) initialize(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
+	if err := m.baseline(ctx, s); err != nil {
+		return err
+	}
 	files, err := m.deployedFiles(ctx)
 	if err != nil {
 		return err
 	}
 	return m.reconcile(ctx, files)
+}
+
+// baseline records the settings Init starts with as history entry 1 when the history is empty, so the starting
+// state can be rolled back to. Later Inits leave the history alone.
+func (m *Manager) baseline(ctx context.Context, s settings.Settings) error {
+	hist, err := m.history(ctx)
+	if err != nil || len(hist) > 0 {
+		return err
+	}
+	_, err = m.appendHistory(ctx, Entry{Time: time.Now().UTC(), Who: "mdt", Summary: "baseline", Settings: s})
+	return err
 }
 
 // Current returns the applied settings.

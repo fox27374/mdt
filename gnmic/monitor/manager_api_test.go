@@ -160,7 +160,7 @@ func TestManagerAPIApplyFlow(t *testing.T) {
 	}
 	rec := do(t, mux, "POST", "/api/v1/apply", "", "s3cret")
 	var e apply.Entry
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &e) != nil || e.ID != 1 {
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &e) != nil || e.ID != 2 {
 		t.Fatalf("apply: %d %s", rec.Code, rec.Body)
 	}
 	if rec := do(t, mux, "POST", "/api/v1/rollback/7", "", "s3cret"); rec.Code != http.StatusNotFound {

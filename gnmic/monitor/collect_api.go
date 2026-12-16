@@ -147,9 +147,7 @@ func RunAPI(ctx context.Context, st *Store, cols func() []Collector, every time.
 	defer ticker.Stop()
 
 	// Poll immediately first
-	for _, col := range cols() {
-		pollCollector(st, col)
-	}
+	known := pollRound(st, cols(), nil)
 
 	// Then poll at the interval
 	for {
@@ -157,11 +155,25 @@ func RunAPI(ctx context.Context, st *Store, cols func() []Collector, every time.
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, col := range cols() {
-				pollCollector(st, col)
-			}
+			known = pollRound(st, cols(), known)
 		}
 	}
+}
+
+// pollRound polls every collector in cols and drops the rows of the collectors in known that cols no longer has
+// (a deleted gnmic pod). It returns the names in cols.
+func pollRound(st *Store, cols []Collector, known map[string]bool) map[string]bool {
+	present := make(map[string]bool, len(cols))
+	for _, col := range cols {
+		present[col.Name] = true
+		pollCollector(st, col)
+	}
+	for name := range known {
+		if !present[name] {
+			st.RemoveCollector(name)
+		}
+	}
+	return present
 }
 
 // pollCollector makes one API call to a collector
