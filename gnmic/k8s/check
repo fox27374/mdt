@@ -163,6 +163,11 @@ for name in netbox-otel netbox-plain consul-otel consul-plain; do
     *-otel) expect "$r" Deployment otel-collector 1 "$name otel"; expect "$r" ConfigMap otel-config 1 "$name otel" ;;
     *) expect "$r" Deployment otel-collector 0 "$name without otel"; expect "$r" ConfigMap otel-config 0 "$name without otel" ;;
   esac
+  # Monitor otel URLs: the otel component patches them in; without it they are empty (check off).
+  case "$name" in
+    *-otel) grep -Fq "value: http://otel-collector:13133/" "$r" && grep -Fq "value: http://otel-collector:8888/metrics" "$r" || { echo "check: $name monitor has no otel URLs" >&2; exit 1; } ;;
+    *) for k in OTEL_HEALTH_URL OTEL_METRICS_URL; do grep -A1 "name: $k\$" "$r" | grep -Fq 'value: ""' || { echo "check: $name monitor $k is not empty" >&2; exit 1; }; done ;;
+  esac
   case "$name" in
     consul-*)
       expect "$r" ConfigMap consul-targets 1 "$name targets"

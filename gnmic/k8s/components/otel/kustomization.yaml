@@ -2,6 +2,9 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:
   - otel-collector.yaml
+# The monitor checks the collector only when this component is in (base monitor.yaml sets the URLs empty).
+patches:
+  - path: monitor-env.yaml
 configMapGenerator:
   - name: otel-config
     files:

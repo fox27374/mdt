@@ -205,7 +205,7 @@ kubectl -n mdt port-forward svc/monitor 8080:8080   # then http://localhost:8080
 
 The Kubernetes manifest leaves the podman-only settings (`LOCAL_HOST_NAME`, `HOSTS`, `CONTAINER_EXPORTERS`) unset, so
 the monitor shows no host or container rows there. The gnmic collector checks are off (`COLLECTORS` is empty) because the
-gnmic pods have random names.
+gnmic pods have random names. The otel check is on only while the `components/otel` component is in the kustomization.
 
 ### 6. Without the bundled OTel collector
 
