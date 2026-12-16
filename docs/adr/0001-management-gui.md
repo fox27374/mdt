@@ -44,6 +44,11 @@ The `monitor` app grows into the **mdt manager**. The read-only status view stay
 - **Security**: one local admin; the status view needs no login. A random first password (k8s Secret `mdt-admin`,
   podman file), shown once in the log, changed at first login. A self-signed certificate, replaceable in the GUI or
   by a Secret.
+- **Access on Kubernetes**: the manager Service stays ClusterIP. To reach it from outside, an optional kustomize
+  component adds a Gateway API `HTTPRoute` that attaches to an existing `Gateway` (its name and namespace are set in
+  the component). TLS ends at the Gateway with the customer's certificate; a `TLSRoute` (passthrough to the
+  manager's own certificate) is the fallback for Gateways without a certificate. No Ingress. It comes after phase 3,
+  so the manager is never exposed without a login.
 - **UI**: vanilla JS embedded in the Go binary, no frontend build.
 - **One configuration path**: the GUI is the only supported way to configure mdt. On first start it imports the
   existing `gnmic_env`, `targets.hcl` and NetBox settings. The hand-edited path is removed in 3.0.0.
@@ -63,3 +68,5 @@ Each phase is a pull request, tested and deployed to the k3s test host.
 6. Import of the old configuration, removal of the hand-edited path, README rewrite: release 3.0.0.
 
 Phases 1 to 5 are 2.x minor releases.
+
+Not yet scheduled: the Gateway API component (see "Access on Kubernetes"); it needs phase 3.
