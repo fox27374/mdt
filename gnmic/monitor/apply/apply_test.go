@@ -312,7 +312,7 @@ func TestInitSetsConfigHashes(t *testing.T) {
 	want := map[string]string{"gnmic": "mdt-consul.yaml", "gnmic-output": "output.yaml", "otel-collector": "config.yaml"}
 	for dep, file := range want {
 		got := f.deployments[dep].Spec.Template.Metadata.Annotations[hashKey]
-		if got != configHash(files[file]) {
+		if got != configHash(files[file], "") {
 			t.Errorf("%s: hash %q, want the hash of %s", dep, got, file)
 		}
 	}

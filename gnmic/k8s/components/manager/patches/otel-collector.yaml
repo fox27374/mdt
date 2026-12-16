@@ -9,3 +9,12 @@ spec:
         - name: config
           configMap:
             name: mdt-otel-config
+      containers:
+        - name: otel-collector
+          # Later entries win on duplicate keys: the manager's HEC token (mdt-otel) overrides otel-env.
+          envFrom:
+            - secretRef:
+                name: otel-env
+            - secretRef:
+                name: mdt-otel
+                optional: true

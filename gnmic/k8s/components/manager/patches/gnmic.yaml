@@ -9,3 +9,13 @@ spec:
         - name: config
           configMap:
             name: mdt-gnmic-config
+      containers:
+        - name: gnmic
+          # envFrom is replaced as a whole by this patch, so gnmic-env stays in it. Later entries win on duplicate
+          # keys: the manager's credentials (mdt-credentials) override gnmic-env. Optional until a credential is set.
+          envFrom:
+            - secretRef:
+                name: gnmic-env
+            - secretRef:
+                name: mdt-credentials
+                optional: true
