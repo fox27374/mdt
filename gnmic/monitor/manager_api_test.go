@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"gnmic-monitor/apply"
 	"gnmic-monitor/catalog"
@@ -16,8 +15,9 @@ import (
 
 // memCluster is an in-memory apply.Cluster for the API tests.
 type memCluster struct {
-	cms     map[string]*kube.ConfigMap
-	secrets map[string]*kube.Secret
+	cms         map[string]*kube.ConfigMap
+	secrets     map[string]*kube.Secret
+	deployments map[string]*kube.Deployment
 }
 
 func (c *memCluster) GetConfigMap(_ context.Context, name string) (*kube.ConfigMap, error) {
@@ -44,7 +44,23 @@ func (c *memCluster) GetSecret(_ context.Context, name string) (*kube.Secret, er
 	return nil, kube.ErrNotFound
 }
 
-func (c *memCluster) RestartDeployment(context.Context, string, time.Time) error { return nil }
+func (c *memCluster) GetDeployment(_ context.Context, name string) (*kube.Deployment, error) {
+	if d, ok := c.deployments[name]; ok {
+		return d, nil
+	}
+	return nil, kube.ErrNotFound
+}
+
+func (c *memCluster) PatchDeployment(_ context.Context, name string, annotations map[string]string) error {
+	d := c.deployments[name]
+	if d.Spec.Template.Metadata.Annotations == nil {
+		d.Spec.Template.Metadata.Annotations = map[string]string{}
+	}
+	for k, v := range annotations {
+		d.Spec.Template.Metadata.Annotations[k] = v
+	}
+	return nil
+}
 
 func newAPI(t *testing.T, withToken bool) (*http.ServeMux, *memCluster) {
 	t.Helper()
@@ -52,7 +68,10 @@ func newAPI(t *testing.T, withToken bool) (*http.ServeMux, *memCluster) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &memCluster{cms: map[string]*kube.ConfigMap{}, secrets: map[string]*kube.Secret{}}
+	c := &memCluster{cms: map[string]*kube.ConfigMap{}, secrets: map[string]*kube.Secret{}, deployments: map[string]*kube.Deployment{}}
+	for _, name := range []string{"gnmic", "gnmic-output", "otel-collector"} {
+		c.deployments[name] = &kube.Deployment{}
+	}
 	if withToken {
 		c.secrets["mdt-admin"] = &kube.Secret{Data: map[string][]byte{"token": []byte("s3cret")}}
 	}
