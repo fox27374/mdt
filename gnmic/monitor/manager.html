@@ -180,6 +180,9 @@
 
 		table { width: 100%; border-collapse: collapse; }
 		th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+		/* Fields in table cells shrink with the column, so rows fit next to the Changes column. */
+		td input[type=text], td select { min-width: 0; width: 100%; box-sizing: border-box; }
+		td button { white-space: nowrap; }
 
 		.status { color: var(--ok); margin-left: 8px; }
 		.dirty { color: var(--warn); margin-left: 8px; font-weight: 500; }
