@@ -354,9 +354,9 @@ function profileCard(name, p, subs) {
 		box.addEventListener("change", () => {
 			p.subscriptions = cp.subscriptions.filter((n) => (n === sn ? box.checked : p.subscriptions.includes(n)));
 		});
-		const dashboards = s.dashboards && s.dashboards.length ? "used by " + s.dashboards.join(", ") : "no dashboard";
-		return h("label", { class: "sub" }, box, " " + sn,
-			h("span", { class: "desc", text: `${s.description || ""} · every ${s.interval || "?"} · ${dashboards}` }));
+		// The technical name stays as a tooltip: it is the subscription label in Splunk and the gnmic config.
+		return h("label", { class: "sub", title: sn }, box, " " + (s.title || sn),
+			h("span", { class: "desc", text: `${s.description || ""} · every ${s.interval || "?"}` }));
 	}) : [];
 	const del = h("button", { type: "button", text: "Delete profile", onclick: run(async () => {
 		const users = profileUsers(name);

@@ -68,6 +68,9 @@ func TestMetadataMatchesSubscriptions(t *testing.T) {
 		if _, ok := meta[s.Name]; !ok {
 			t.Errorf("%s: no entry in meta.yaml", s.Name)
 		}
+		if s.Title == "" {
+			t.Errorf("%s: no title", s.Name)
+		}
 		if s.Description == "" {
 			t.Errorf("%s: no description", s.Name)
 		}
