@@ -33,6 +33,19 @@ const profileNameRe = /^[a-z0-9_-]+$/;
 const siteNameRe = /^[a-z0-9][a-z0-9-]*$/;
 const hostNameRe = /^[a-z0-9][a-z0-9._-]*$/;
 
+// renameError says why newName cannot replace a name: empty, invalid (with the rule) or taken; "" if it can.
+function renameError(field, newName, re, rule, taken) {
+	if (!newName) return `${field}: name is required`;
+	if (!re.test(newName)) return `${field}: "${newName}" is not a valid name: ${rule}`;
+	if (taken) return `${field}: "${newName}" is already in use`;
+	return "";
+}
+
+// revertOnError puts the old name back into the field when a rename fails, so the field shows what is saved.
+const revertOnError = (input, name, fn) => async () => {
+	try { await fn(); } catch (e) { input.value = name; throw e; }
+};
+
 // h builds an element: props are attributes, boolean properties (checked, disabled, hidden, selected) or text; children
 // are nodes or strings.
 function h(tag, props = {}, ...children) {
@@ -334,7 +347,7 @@ function renderProfiles() {
 function profileCard(name, p, subs) {
 	const cp = platformOf(p.platform);
 	const nameIn = h("input", { type: "text", value: name, "aria-label": "name of the profile" });
-	nameIn.addEventListener("change", run(async () => renameProfile(name, nameIn.value.trim())));
+	nameIn.addEventListener("change", run(revertOnError(nameIn, name, () => renameProfile(name, nameIn.value.trim()))));
 	const boxes = cp ? cp.subscriptions.map((sn) => {
 		const s = subs[sn] || {};
 		const box = h("input", { type: "checkbox", checked: p.subscriptions.includes(sn) });
@@ -366,9 +379,8 @@ function profileCard(name, p, subs) {
 async function renameProfile(oldName, newName) {
 	const ps = profiles();
 	if (newName === oldName) return;
-	if (!profileNameRe.test(newName) || newName in ps) {
-		throw new ApiError(400, [`subscription-profiles.${oldName}: ${newName ? "name is not free or not valid" : "name is required"}`]);
-	}
+	const err = renameError(`subscription-profiles.${oldName}`, newName, profileNameRe, "use lower-case letters, digits, _ or -", newName in ps);
+	if (err) throw new ApiError(400, [err]);
 	ps[newName] = ps[oldName];
 	delete ps[oldName];
 	for (const t of state.draft.targets) {
@@ -413,9 +425,8 @@ function derivePrefix(name) {
 function renameSet(oldName, newName) {
 	const cs = state.draft["credential-sets"];
 	if (newName === oldName) return;
-	if (!setNameRe.test(newName) || newName in cs) {
-		throw new ApiError(400, [`credential-sets.${oldName}: ${newName ? "name is not free or not valid" : "name is required"}`]);
-	}
+	const err = renameError(`credential-sets.${oldName}`, newName, setNameRe, "start with a letter, then letters, digits, _ or - (no spaces)", newName in cs);
+	if (err) throw new ApiError(400, [err]);
 	cs[newName] = cs[oldName];
 	delete cs[oldName];
 	for (const d of Object.values(state.draft["platform-defaults"])) {
@@ -439,7 +450,7 @@ function credentialCard(name) {
 	const user = h("input", { type: "text", placeholder: "username", autocomplete: "off", "aria-label": "username of " + name });
 	const pass = h("input", { type: "password", placeholder: "password", autocomplete: "new-password", "aria-label": "password of " + name });
 	const nameIn = h("input", { type: "text", value: name, "aria-label": "name of the set" });
-	nameIn.addEventListener("change", run(async () => renameSet(name, nameIn.value.trim())));
+	nameIn.addEventListener("change", run(revertOnError(nameIn, name, () => renameSet(name, nameIn.value.trim()))));
 	const save = h("button", { type: "button", text: "Save values", onclick: run(async () => {
 		await putDraft();
 		await api("PUT", "/api/v1/credentials/" + encodeURIComponent(name), { username: user.value, password: pass.value });
@@ -501,10 +512,11 @@ function renderSites() {
 
 function siteCard(name, site) {
 	const nameIn = h("input", { type: "text", value: name, "aria-label": "name of the site" });
-	nameIn.addEventListener("change", run(async () => {
+	nameIn.addEventListener("change", run(revertOnError(nameIn, name, async () => {
 		const to = nameIn.value.trim();
 		if (to === name) return;
-		if (!siteNameRe.test(to) || to in sitesOf()) throw new ApiError(400, [`sites.${name}: name is not free or not valid`]);
+		const err = renameError(`sites.${name}`, to, siteNameRe, "start with a lower-case letter or digit, then lower-case letters, digits or -", to in sitesOf());
+		if (err) throw new ApiError(400, [err]);
 		sitesOf()[to] = site;
 		delete sitesOf()[name];
 		for (const t of state.draft.targets) {
@@ -514,7 +526,7 @@ function siteCard(name, site) {
 			if (a.site === name) a.site = to;
 		}
 		renderAll();
-	}));
+	})));
 	const desc = h("input", { type: "text", value: site.description || "", "aria-label": "description of " + name });
 	desc.addEventListener("input", () => { site.description = desc.value; });
 	const del = h("button", { type: "button", text: "Delete site", onclick: run(async () => {
@@ -583,7 +595,7 @@ function probeCell(t) {
 // platform's defaults.
 function targetRow(t, i) {
 	const nameIn = h("input", { type: "text", value: t.name, "aria-label": "name of target " + (i + 1) });
-	nameIn.addEventListener("change", run(async () => {
+	nameIn.addEventListener("change", run(revertOnError(nameIn, t.name, async () => {
 		const to = nameIn.value.trim();
 		if (!hostNameRe.test(to) || state.draft.targets.some((x, j) => j !== i && x.name === to)) {
 			throw new ApiError(400, [`targets[${i}].name: ${to || "name is required"} must be a free lower case host name`]);
@@ -591,7 +603,7 @@ function targetRow(t, i) {
 		state.selected.delete(t.name);
 		t.name = to;
 		renderAll();
-	}));
+	})));
 	const addr = h("input", { type: "text", value: t.address, "aria-label": "address of " + t.name });
 	addr.addEventListener("input", () => { t.address = addr.value.trim(); });
 	const port = h("input", { type: "text", value: t.port, "aria-label": "port of " + t.name, size: 6 });
