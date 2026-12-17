@@ -527,6 +527,7 @@ func netboxView(ctx context.Context, m *apply.Manager) (map[string]any, error) {
 
 type subscriptionInfo struct {
 	Name        string   `json:"name"`
+	Title       string   `json:"title"`
 	Description string   `json:"description"`
 	Interval    string   `json:"interval"`
 	Dashboards  []string `json:"dashboards"`
@@ -544,7 +545,7 @@ type profileInfo struct {
 func catalogView(c *catalog.Catalog) map[string]any {
 	subs := []subscriptionInfo{}
 	for _, s := range c.Subscriptions {
-		subs = append(subs, subscriptionInfo{Name: s.Name, Description: s.Description, Interval: s.Interval.String(),
+		subs = append(subs, subscriptionInfo{Name: s.Name, Title: s.Title, Description: s.Description, Interval: s.Interval.String(),
 			Dashboards: s.Dashboards, Default: s.Default})
 	}
 	profs := []profileInfo{}

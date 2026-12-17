@@ -19,6 +19,7 @@ var files embed.FS
 // Subscription is one gnmic subscription from mdt.yaml with its catalog metadata.
 type Subscription struct {
 	Name        string
+	Title       string        // human-friendly name the GUI shows
 	Interval    time.Duration // sample-interval of the definition
 	Description string
 	Dashboards  []string // Splunk views that query its metrics directly
@@ -95,6 +96,7 @@ func Load() (*Catalog, error) {
 		return nil, fmt.Errorf("mdt.yaml subscriptions: %w", err)
 	}
 	var meta map[string]struct {
+		Title       string   `yaml:"title"`
 		Description string   `yaml:"description"`
 		Dashboards  []string `yaml:"dashboards"`
 		Default     bool     `yaml:"default"`
@@ -114,7 +116,7 @@ func Load() (*Catalog, error) {
 		}
 		m := meta[name]
 		c.Subscriptions = append(c.Subscriptions, Subscription{
-			Name: name, Interval: iv, Description: m.Description, Dashboards: m.Dashboards, Default: m.Default, Text: texts[i],
+			Name: name, Title: m.Title, Interval: iv, Description: m.Description, Dashboards: m.Dashboards, Default: m.Default, Text: texts[i],
 		})
 	}
 
