@@ -208,11 +208,12 @@ function buildTopology(data) {
     cursor += Math.max(1, n) * ROW + GROUP_GAP;
   }
 
-  // For collectors with no targets (appearing only in components), position at TOP
+  // Collectors with no targets (appearing only in components) stack below the target groups, one row each
   for (const collectorName of collectorNames) {
     if (collectorYs[collectorName] === undefined) {
-      collectorNodes[collectorName].y = TOP;
-      collectorYs[collectorName] = TOP;
+      collectorNodes[collectorName].y = cursor;
+      collectorYs[collectorName] = cursor;
+      cursor += ROW;
     }
   }
 

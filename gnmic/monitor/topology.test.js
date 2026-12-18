@@ -569,3 +569,16 @@ test("otel-collector component drives the scraper node", () => {
   assert.equal(node.notMonitored, false);
   assert.equal(topo.edges.find(e => e.from === "output").flow, true);
 });
+
+test("Collectors without targets do not overlap", () => {
+  const topo = buildTopology({
+    components: [
+      { name: "collector gnmic-a", ok: true, detail: "" },
+      { name: "collector gnmic-b", ok: true, detail: "" },
+      { name: "consul", ok: true, detail: "" }
+    ],
+    targets: []
+  });
+  const ys = topo.nodes.filter(n => n.kind === "collector" || n.kind === "consul").map(n => n.y);
+  assert.equal(new Set(ys).size, ys.length, "collector and consul rows must differ: " + ys);
+});
