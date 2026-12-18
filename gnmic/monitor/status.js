@@ -39,10 +39,11 @@
 			}
 		}
 
-		function renderSummary(targets) {
-			const summary = document.getElementById("summary");
+		// renderKpis fills the KPI row: targets by status, the degraded ones (WAITING, STALE, NO_DATA) and the components.
+		function renderKpis(data) {
+			const targets = data.targets || [];
+			const components = data.components || [];
 			const counts = {
-				total: targets.length,
 				OK: 0,
 				WAITING: 0,
 				STALE: 0,
@@ -54,19 +55,26 @@
 				counts[target.status]++;
 			}
 
-			let text = `${counts.total} targets`;
-			const parts = [];
-			if (counts.ERROR > 0) parts.push(`${counts.ERROR} ERROR`);
-			if (counts.NO_DATA > 0) parts.push(`${counts.NO_DATA} NO_DATA`);
-			if (counts.STALE > 0) parts.push(`${counts.STALE} STALE`);
-			if (counts.WAITING > 0) parts.push(`${counts.WAITING} WAITING`);
-			if (counts.OK > 0) parts.push(`${counts.OK} OK`);
+			const degraded = counts.WAITING + counts.STALE + counts.NO_DATA;
+			const healthy = components.filter((c) => c.ok).length;
+			const notOK = targets.length - counts.OK;
 
-			if (parts.length > 0) {
-				text += ": " + parts.join(", ");
-			}
+			setKpi("kpiTargets", targets.length, targets.length === 0 ? "none configured" : notOK > 0 ? `${notOK} not OK` : "all OK", notOK > 0 ? "warn" : "ok");
+			setKpi("kpiOk", counts.OK, targets.length > 0 ? `${Math.round((100 * counts.OK) / targets.length)}% of targets` : "no targets", "ok");
+			setKpi("kpiDegraded", degraded, degraded > 0 ? kpiParts([["STALE", counts.STALE], ["WAITING", counts.WAITING], ["NO_DATA", counts.NO_DATA]]) : "none", degraded > 0 ? "warn" : "ok");
+			setKpi("kpiError", counts.ERROR, counts.ERROR > 0 ? `${counts.ERROR} ${counts.ERROR === 1 ? "error" : "errors"}` : "none", counts.ERROR > 0 ? "error" : "ok");
+			setKpi("kpiComponents", `${healthy}/${components.length}`, components.length === 0 ? "none reported" : healthy === components.length ? "all healthy" : `${components.length - healthy} failing`, healthy === components.length ? "ok" : "error");
+		}
 
-			summary.textContent = text;
+		function kpiParts(pairs) {
+			return pairs.filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`).join(", ");
+		}
+
+		function setKpi(id, value, hint, tone) {
+			document.getElementById(id).textContent = String(value);
+			const el = document.getElementById(id + "Hint");
+			el.textContent = hint;
+			el.className = "kpi-hint " + tone;
 		}
 
 		function sortTargets(targets) {
@@ -898,9 +906,9 @@
 				}
 
 				try {
-					renderSummary(data.targets);
+					renderKpis(data);
 				} catch (e) {
-					console.error("Summary failed to render:", e);
+					console.error("KPIs failed to render:", e);
 				}
 
 				try {

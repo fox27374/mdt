@@ -309,4 +309,14 @@ func TestSinglePage(t *testing.T) {
 	if strings.Contains(page, "__VERSION__") || strings.Contains(page, `href="/manager"`) {
 		t.Error("page still has the version placeholder or a link to /manager")
 	}
+	// The header title, the sidebar toggle and the KPI row of the status tabs.
+	for _, want := range []string{`id="pageTitle"`, `id="pageSubtitle"`, `id="navToggle"`, `id="app"`, `id="kpiTargets"`, `id="kpiComponents"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page has no %s", want)
+		}
+	}
+	// Every colour comes from a token: a var(--fg) would be an undefined custom property.
+	if strings.Contains(page, "var(--fg)") {
+		t.Error("page uses the undefined var(--fg)")
+	}
 }
