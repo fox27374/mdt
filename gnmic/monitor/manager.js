@@ -144,6 +144,21 @@ function run(fn) {
 const STATUS_TABS = ["overview", "system", "metrics"];
 const SETTINGS_TABS = ["profiles", "credentials", "sites", "targets", "netbox", "matrix", "defaults", "otel"];
 
+// PAGE_INFO: the page title and the one-line subtitle of each tab, in the header.
+const PAGE_INFO = {
+	overview: ["Overview", "Pipeline health"],
+	system: ["System", "Hosts and containers"],
+	metrics: ["Metrics", "Prometheus series from gnmic"],
+	profiles: ["Subscription profiles", "What each platform subscribes to"],
+	credentials: ["Credential sets", "Write-only secrets for the targets"],
+	sites: ["Sites", "Telemetry sites of the targets"],
+	targets: ["Targets", "Devices mdt subscribes to"],
+	netbox: ["NetBox", "Device import from NetBox"],
+	matrix: ["Matrix", "Profile, credential set and site per target"],
+	defaults: ["Platform defaults", "What a new target of a platform gets"],
+	otel: ["OpenTelemetry and Splunk", "Exporters, receivers and the HEC output"],
+};
+
 // route shows the tab named in the hash (#metrics?filters for the metrics tab): its menu item, its panel, and the status
 // or settings part of the page. A settings tab needs a login. Without manager mode there are no settings: the tab is overview.
 function route() {
@@ -151,6 +166,8 @@ function route() {
 	let tab = [...STATUS_TABS, ...SETTINGS_TABS].includes(name) ? name : "overview";
 	if (SETTINGS_TABS.includes(tab) && state.manager !== true) tab = "overview";
 	state.tab = tab;
+	$("pageTitle").textContent = PAGE_INFO[tab][0];
+	$("pageSubtitle").textContent = PAGE_INFO[tab][1];
 	const settings = SETTINGS_TABS.includes(tab);
 	const manager = state.manager === true;
 	const loggedIn = state.user !== "";
@@ -999,6 +1016,31 @@ function renderWizard() {
 }
 
 // --- start ---------------------------------------------------------------------------------------------------------
+
+// setNavCollapsed turns the sidebar into the icon rail (or back); the state is kept in localStorage.
+function setNavCollapsed(collapsed) {
+	$("app").classList.toggle("nav-collapsed", collapsed);
+	const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+	$("navToggle").setAttribute("aria-expanded", String(!collapsed));
+	$("navToggle").setAttribute("aria-label", label);
+	$("navToggle").title = label;
+}
+
+$("navToggle").addEventListener("click", () => {
+	const collapsed = !$("app").classList.contains("nav-collapsed");
+	setNavCollapsed(collapsed);
+	try {
+		localStorage.setItem("mdt-nav-collapsed", collapsed ? "1" : "0");
+	} catch (e) {
+		// storage is off: the sidebar state lasts for this page only
+	}
+});
+
+try {
+	setNavCollapsed(localStorage.getItem("mdt-nav-collapsed") === "1");
+} catch (e) {
+	setNavCollapsed(false);
+}
 
 window.addEventListener("hashchange", route);
 route();
