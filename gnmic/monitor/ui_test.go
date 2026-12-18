@@ -24,7 +24,11 @@ func TestUIHandler(t *testing.T) {
 			t.Errorf("expected Content-Type to contain 'text/html', got %s", ct)
 		}
 
+		// The status script is part of the page: the checks on its code look at both files.
 		body := w.Body.String()
+		sw := httptest.NewRecorder()
+		handler.ServeHTTP(sw, httptest.NewRequest("GET", "/status.js", nil))
+		body += sw.Body.String()
 		if !strings.Contains(body, "<title>mdt</title>") {
 			t.Error("expected body to contain '<title>mdt</title>'")
 		}
@@ -275,22 +279,34 @@ func TestUIHandler(t *testing.T) {
 	})
 }
 
-func TestManagerPage(t *testing.T) {
+// TestSinglePage: one page at "/" holds the status and the settings menus; the old /manager page is gone.
+func TestSinglePage(t *testing.T) {
 	handler := uiHandler()
-	for _, path := range []string{"/manager", "/manager.js"} {
+	for _, path := range []string{"/status.js", "/manager.js"} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET %s: %d, want 200", path, w.Code)
 		}
 	}
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest("GET", "/manager", nil))
-	body := w.Body.String()
-	if !strings.Contains(body, `src="/manager.js"`) || strings.Contains(body, "__VERSION__") {
-		t.Error("manager page does not load /manager.js or has no version filled in")
+	for _, path := range []string{"/manager", "/manager.html"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("GET %s: %d, want 404", path, w.Code)
+		}
 	}
-	if !strings.Contains(string(indexHTML), `href="/manager"`) {
-		t.Error("status page has no Settings link to /manager")
+	page := string(indexHTML)
+	for _, want := range []string{
+		`src="/status.js"`, `src="/manager.js"`, `aria-label="Site menu"`,
+		`id="statusMenu"`, `<h2>Status</h2>`, `id="settingsMenu"`, `<h2>Settings</h2>`,
+		`data-tab="overview"`, `data-tab="profiles"`, `data-tab="otel"`, `id="loginBtn"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page has no %s", want)
+		}
+	}
+	if strings.Contains(page, "__VERSION__") || strings.Contains(page, `href="/manager"`) {
+		t.Error("page still has the version placeholder or a link to /manager")
 	}
 }

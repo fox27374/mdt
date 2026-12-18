@@ -155,10 +155,11 @@ Collectors are the gnmic pods, found by the label `app=gnmic`.
 
 ### Forms in the browser
 
-Open https://localhost:8443/manager after the login (the status page at `/` has a Settings link). The page edits the
-draft in tabs: subscription profiles, credential sets, sites, targets, NetBox, the matrix, platform defaults and the
-OpenTelemetry and Splunk settings. "Unsaved changes" appears next to Save draft while the page differs from the saved
-draft; the diff below shows the settings (targets, sites, assignments) before the rendered configs. Below the tabs are the diff, Apply and the history with Rollback. A first-run wizard
+Open https://localhost:8443/ and log in with Log in in the header. The status pages need no login. The Settings heading
+in the left menu then lists the settings pages: subscription profiles, credential sets, sites, targets, NetBox, the
+matrix, platform defaults and the OpenTelemetry and Splunk settings. "Unsaved changes" appears next to Save draft while
+the page differs from the saved draft; the Changes column on the right shows the diff (targets, sites, assignments)
+before the rendered configs, with Save draft, Apply and the history with Rollback. A first-run wizard
 opens while the history has no admin apply; Skip hides it. The add-on for an existing collector is at
 `/api/v1/render/otel-addon.yaml`.
 

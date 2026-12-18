@@ -23,16 +23,13 @@ var indexHTML = bytes.ReplaceAll(indexTemplate, []byte("__VERSION__"), []byte(ve
 //go:embed topology.js
 var topologyJS []byte
 
-//go:embed manager.html
-var managerTemplate []byte
-
-// managerHTML is manager.html with the version filled in.
-var managerHTML = bytes.ReplaceAll(managerTemplate, []byte("__VERSION__"), []byte(version))
+//go:embed status.js
+var statusJS []byte
 
 //go:embed manager.js
 var managerJS []byte
 
-// uiHandler serves index.html at exactly "/", the manager page at /manager (other paths under it return 404).
+// uiHandler serves the one page at "/" (status and, in manager mode, settings) and its scripts. Other paths return 404.
 func uiHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -42,9 +39,9 @@ func uiHandler() http.Handler {
 		case "/topology.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Write(topologyJS)
-		case "/manager":
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write(managerHTML)
+		case "/status.js":
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Write(statusJS)
 		case "/manager.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Write(managerJS)
