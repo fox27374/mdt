@@ -17,7 +17,9 @@ const state = {
 	mustChange: false,
 	wizardSkipped: false,
 	wizardStep: 0,
-	tab: "profiles",
+	tab: "overview", // the route: a status or a settings tab
+	manager: null, // true with manager mode, false without (no /api/v1/me), null until the first answer
+	loginWanted: false, // Log in was pressed on a status tab
 	selected: new Set(), // target names selected in the matrix
 	matrixPlatform: "",
 	matrixSite: "",
@@ -137,31 +139,67 @@ function run(fn) {
 	};
 }
 
-// --- login ---------------------------------------------------------------------------------------------------------
+// --- page shell: menu, routes and login ----------------------------------------------------------------------------
 
-function renderAuth() {
+const STATUS_TABS = ["overview", "system", "metrics"];
+const SETTINGS_TABS = ["profiles", "credentials", "sites", "targets", "netbox", "matrix", "defaults", "otel"];
+
+// route shows the tab named in the hash (#metrics?filters for the metrics tab): its menu item, its panel, and the status
+// or settings part of the page. A settings tab needs a login. Without manager mode there are no settings: the tab is overview.
+function route() {
+	const [name, qs] = location.hash.slice(1).split("?");
+	let tab = [...STATUS_TABS, ...SETTINGS_TABS].includes(name) ? name : "overview";
+	if (SETTINGS_TABS.includes(tab) && state.manager !== true) tab = "overview";
+	state.tab = tab;
+	const settings = SETTINGS_TABS.includes(tab);
+	const manager = state.manager === true;
 	const loggedIn = state.user !== "";
+	$("statusView").hidden = settings;
+	$("settingsView").hidden = !(settings && loggedIn && !state.mustChange && state.draft !== null);
+	for (const p of document.querySelectorAll("main [data-tab]")) p.hidden = p.dataset.tab !== tab;
+	for (const a of document.querySelectorAll("nav a[data-tab]")) {
+		if (a.dataset.tab === tab) a.setAttribute("aria-current", "page");
+		else a.removeAttribute("aria-current");
+	}
+	if (settings) window.statusView.hide();
+	else window.statusView.show(tab, new URLSearchParams(qs || ""));
+	$("settingsMenu").hidden = !(manager && loggedIn);
+	$("loginBtn").hidden = !manager || loggedIn;
+	$("loginForm").hidden = !(manager && !loggedIn && (state.loginWanted || settings));
+	$("passwordForm").hidden = !(loggedIn && state.mustChange);
 	$("whoami").hidden = !loggedIn;
 	$("whoami").textContent = loggedIn ? state.user + " ·" : "";
 	$("logoutBtn").hidden = !loggedIn;
-	$("loginForm").hidden = loggedIn;
-	$("passwordForm").hidden = !(loggedIn && state.mustChange);
-	$("main").hidden = !(loggedIn && !state.mustChange);
 }
 
-// refreshMe reads the login state and returns true when the page can load its data.
+// refreshMe reads the login state and returns true when the page can load its data. A 404 from /api/v1/me means the
+// monitor runs without manager mode.
 async function refreshMe() {
 	const r = await fetch("/api/v1/me");
+	state.manager = r.status !== 404;
 	state.user = "";
 	state.mustChange = false;
 	if (r.ok) {
 		const me = await r.json();
 		state.user = me.user;
 		state.mustChange = me.mustChange;
+		state.loginWanted = false;
 	}
-	renderAuth();
+	route();
 	return state.user !== "" && !state.mustChange;
 }
+
+$("loginBtn").addEventListener("click", () => {
+	state.loginWanted = true;
+	route();
+	$("loginForm").querySelector("input[name=password]").focus();
+});
+
+$("loginCancel").addEventListener("click", () => {
+	state.loginWanted = false;
+	if (SETTINGS_TABS.includes(state.tab)) history.replaceState(null, "", "#overview");
+	route();
+});
 
 $("loginForm").addEventListener("submit", run(async (event) => {
 	event.preventDefault();
@@ -175,9 +213,11 @@ $("loginForm").addEventListener("submit", run(async (event) => {
 $("passwordForm").addEventListener("submit", run(async (event) => {
 	event.preventDefault();
 	const form = event.target;
+	if (form.new.value !== form.repeat.value) throw new ApiError(400, ["The new passwords do not match"]);
 	const body = { old: form.old.value, new: form.new.value };
 	form.old.value = "";
 	form.new.value = "";
+	form.repeat.value = "";
 	await api("POST", "/api/v1/password", body);
 	if (await refreshMe()) await loadAll();
 }));
@@ -194,6 +234,7 @@ async function loadAll() {
 	await loadDraft();
 	await refreshStatus();
 	renderAll();
+	route();
 }
 
 // loadDraft reads the server's draft (the applied settings without one) and marks it as saved.
@@ -301,7 +342,6 @@ function setUsers(name) {
 // renderAll redraws every part from the draft and the server status.
 function renderAll() {
 	renderWizard();
-	renderTabs();
 	renderProfiles();
 	renderCredentials();
 	renderSites();
@@ -312,24 +352,6 @@ function renderAll() {
 	renderOtel();
 	renderChanges();
 	renderHistory();
-}
-
-// --- tabs ----------------------------------------------------------------------------------------------------------
-
-function renderTabs() {
-	for (const panel of document.querySelectorAll("section[data-tab]")) {
-		panel.hidden = panel.dataset.tab !== state.tab;
-	}
-	for (const b of document.querySelectorAll("#tabs button")) {
-		b.setAttribute("aria-selected", String(b.dataset.tab === state.tab));
-	}
-}
-
-for (const b of document.querySelectorAll("#tabs button")) {
-	b.addEventListener("click", () => {
-		state.tab = b.dataset.tab;
-		renderTabs();
-	});
 }
 
 // --- subscription profiles -----------------------------------------------------------------------------------------
@@ -978,6 +1000,8 @@ function renderWizard() {
 
 // --- start ---------------------------------------------------------------------------------------------------------
 
+window.addEventListener("hashchange", route);
+route();
 run(async () => {
 	if (await refreshMe()) await loadAll();
 })();
