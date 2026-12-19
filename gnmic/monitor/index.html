@@ -915,6 +915,14 @@
 		.test-result.ok { color: var(--ok); }
 		.test-result.fail { color: var(--error); }
 
+		/* The Targets page: the filter row, and the bulk bar fixed at the bottom of the page column (the sidebar width
+		   is 240px, or 64px when collapsed). The list gets bottom room while the bar shows. */
+		.target-filters { margin: 12px 0; }
+		.bulk-bar { position: fixed; left: 240px; right: 0; bottom: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 24px; background: #111827; color: #e5eaf3; box-shadow: var(--shadow); }
+		.app.nav-collapsed .bulk-bar { left: 64px; }
+		#targetsSection.has-bulk { padding-bottom: 80px; }
+		@media (max-width: 900px) { .bulk-bar { left: 200px; } }
+
 		@media (max-width: 900px) {
 			.app { grid-template-columns: 200px minmax(0, 1fr); }
 			.app.nav-collapsed { grid-template-columns: 64px minmax(0, 1fr); }
@@ -992,7 +1000,6 @@
 						<li><a href="#sites" data-tab="sites" title="Sites"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span class="menu-label">Sites</span></a></li>
 						<li><a href="#targets" data-tab="targets" title="Targets"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="menu-label">Targets</span></a></li>
 						<li><a href="#netbox" data-tab="netbox" title="NetBox"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span class="menu-label">NetBox</span></a></li>
-						<li><a href="#matrix" data-tab="matrix" title="Matrix"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg><span class="menu-label">Matrix</span></a></li>
 						<li><a href="#defaults" data-tab="defaults" title="Platform defaults"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="menu-label">Platform defaults</span></a></li>
 						<li><a href="#otel" data-tab="otel" title="Splunk"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="menu-label">Splunk</span></a></li>
 					</ul>
@@ -1219,46 +1226,34 @@
 				</div>
 			</section>
 
-			<section data-tab="targets" hidden>
+			<section data-tab="targets" id="targetsSection" hidden>
 				<div class="section-head"><h2>Targets</h2><button type="button" id="addTargetBtn">Add</button></div>
-				<p class="muted">Devices to monitor. The port defaults to the platform's port. Click a row to edit it and to run Test connection (a gNMI Capabilities call with the target's credential set). Manual targets take effect with the next Deploy and are registered in consul. NetBox devices (source NetBox) can only change their profile, credential set and site; set them here or in the matrix.</p>
+				<p class="muted">Devices to monitor. The port defaults to the platform's port. Click a row to edit it and to run Test connection (a gNMI Capabilities call with the target's credential set). Manual targets take effect with the next Deploy and are registered in consul. NetBox devices (source NetBox) can only change their profile, credential set and site; tick them and assign the values in the bar at the bottom, or edit them in the drawer.</p>
+				<div class="row target-filters">
+					<label>Platform <select id="targetPlatform" aria-label="filter by platform"></select></label>
+					<label>Site <select id="targetSite" aria-label="filter by site"></select></label>
+					<label>Source <select id="targetSource" aria-label="filter by source"></select></label>
+					<input type="search" id="targetSearch" placeholder="search name or address" aria-label="search name or address">
+					<span class="muted" id="targetCount"></span>
+				</div>
 				<div class="table-wrapper">
 					<table>
-						<thead><tr><th>Name</th><th>Address</th><th>Platform</th><th>Port</th><th>Site</th><th>Source</th><th>Status</th><th></th></tr></thead>
+						<thead><tr><th><input type="checkbox" id="targetAll" aria-label="select all shown targets"></th><th>Name</th><th>Address</th><th>Platform</th><th>Port</th><th>Subscription profile</th><th>Credential set</th><th>Site</th><th>Source</th><th>Status</th><th></th></tr></thead>
 						<tbody id="targetsBody"></tbody>
 					</table>
+				</div>
+				<div class="bulk-bar" id="bulkBar" hidden>
+					<span id="bulkCount"></span>
+					<label>Profile <select id="bulkProfile" aria-label="bulk profile"></select></label>
+					<label>Credential set <select id="bulkCredentials" aria-label="bulk credential set"></select></label>
+					<label>Site <select id="bulkSite" aria-label="bulk site"></select></label>
+					<button type="button" id="bulkApplyBtn">Assign</button>
+					<button type="button" id="bulkClearBtn">Clear selection</button>
 				</div>
 			</section>
 
 			<section data-tab="netbox" hidden>
 				<div id="netbox"></div>
-			</section>
-
-			<section data-tab="matrix" hidden>
-				<h2>Matrix</h2>
-				<p class="muted">One row per target, manual or from NetBox: its subscription profile (of its platform), credential set and site. Select rows and assign the bulk values below them.</p>
-				<div class="row">
-					<label>Platform <select id="matrixPlatform" aria-label="filter by platform"></select></label>
-					<label>Site <select id="matrixSite" aria-label="filter by site"></select></label>
-					<label>Source <select id="matrixSource" aria-label="filter by source"></select></label>
-					<span class="muted" id="matrixCount"></span>
-				</div>
-				<div class="table-wrapper">
-					<table>
-						<thead><tr><th><input type="checkbox" id="matrixAll" aria-label="select all shown targets"></th><th>Name</th><th>Platform</th><th>Subscription profile</th><th>Credential set</th><th>Site</th><th>Source</th></tr></thead>
-						<tbody id="matrixBody"></tbody>
-					</table>
-				</div>
-				<div class="card">
-					<div class="row">
-						<span>Selected rows:</span>
-						<label>Profile <select id="bulkProfile" aria-label="bulk profile"></select></label>
-						<label>Credential set <select id="bulkCredentials" aria-label="bulk credential set"></select></label>
-						<label>Site <select id="bulkSite" aria-label="bulk site"></select></label>
-						<button type="button" id="bulkApplyBtn">Assign to selected</button>
-					</div>
-					<div class="muted">A profile of another platform is skipped for that row. Empty choices keep the row's value.</div>
-				</div>
 			</section>
 
 			<section data-tab="defaults" hidden>
