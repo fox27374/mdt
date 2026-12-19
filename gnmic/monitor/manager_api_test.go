@@ -17,6 +17,7 @@ import (
 	"gnmic-monitor/apply"
 	"gnmic-monitor/catalog"
 	"gnmic-monitor/kube"
+	"gnmic-monitor/settings"
 )
 
 // memCluster is an in-memory apply.Cluster for the API tests.
@@ -323,6 +324,10 @@ func TestNetBoxTokenIsWriteOnlyAndViewHasNoSecret(t *testing.T) {
 	rec = do(t, mux, "GET", "/api/v1/netbox", "", "s3cret")
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), secret) || !strings.Contains(rec.Body.String(), `"enabled":false`) {
 		t.Fatalf("netbox view: %d %s", rec.Code, rec.Body)
+	}
+	var view map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil || view["defaultFilter"] != settings.DefaultNetBoxFilter {
+		t.Errorf("netbox view has no default filter: %s", rec.Body)
 	}
 	if rec := do(t, mux, "GET", "/api/v1/netbox", "", ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("netbox view without login: %d", rec.Code)

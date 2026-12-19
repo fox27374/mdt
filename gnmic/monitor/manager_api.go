@@ -534,7 +534,7 @@ func netboxView(ctx context.Context, m *apply.Manager) (map[string]any, error) {
 		warns = []string{}
 	}
 	return map[string]any{"enabled": s.TargetSource.NetBox.Enabled, "targets": rows, "skipped": r.Skipped,
-		"fetchedAt": r.FetchedAt, "error": r.Error, "warnings": warns}, nil
+		"fetchedAt": r.FetchedAt, "error": r.Error, "warnings": warns, "defaultFilter": settings.DefaultNetBoxFilter}, nil
 }
 
 type subscriptionInfo struct {

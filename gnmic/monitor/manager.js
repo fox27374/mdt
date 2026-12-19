@@ -155,7 +155,7 @@ const PAGE_INFO = {
 	credentials: ["Credential sets", "Write-only secrets for the targets"],
 	sites: ["Sites", "Telemetry sites of the targets"],
 	targets: ["Targets", "Devices mdt subscribes to"],
-	netbox: ["NetBox", "Device import from NetBox"],
+	netbox: ["NetBox", "Targets from NetBox"],
 	matrix: ["Matrix", "Profile, credential set and site per target"],
 	defaults: ["Platform defaults", "What a new target of a platform gets"],
 	otel: ["Splunk output", "OpenTelemetry collector and Splunk HEC"],
@@ -1013,33 +1013,56 @@ function syncText() {
 	return `${n.targets.length} devices, ${n.skipped} skipped, last sync ${new Date(n.fetchedAt).toLocaleString()}`;
 }
 
+// The Sync now button and its hint, as renderNetBox drew them. renderSyncState keeps them in step with the pending
+// changes without a full redraw (a redraw would drop the focus of a field being typed in).
+let netboxSync = null;
+let netboxHint = null;
+
+// renderSyncState: Sync now imports with the deployed settings, so it waits while the target source has pending changes.
+function renderSyncState() {
+	if (!netboxSync) return;
+	const pending = state.changes.summary.some((s) => s.section === "target-source");
+	netboxSync.disabled = pending;
+	netboxHint.textContent = pending ? "Deploy first: Sync now uses the deployed settings." : "Sync now uses the deployed settings.";
+}
+
+// renderNetBox: the enabled switch, then three cards. With NetBox off the Connection and Import cards stay visible but
+// disabled (their values are kept).
 function renderNetBox() {
 	const n = state.draft["target-source"].netbox;
-	const tokenInput = h("input", { type: "password", autocomplete: "new-password", "aria-label": "NetBox API token" });
-	const saveToken = h("button", { type: "button", text: "Save token", onclick: run(async () => {
-		await api("PUT", "/api/v1/netbox/token", { token: tokenInput.value });
-		tokenInput.value = "";
-		state.netboxToken = (await api("GET", "/api/v1/netbox/token")).set;
-		setStatus("NetBox token saved; Sync now uses it");
-		renderNetBox();
-	}) });
+	const enabled = switchField("Enabled", n, "enabled", "target-source.netbox.enabled");
+	// Re-render after the change event: onEdit (on document) must still see the switch inside #netbox to save it.
+	enabled.querySelector("input").addEventListener("change", () => setTimeout(renderNetBox));
 	const sync = h("button", { type: "button", text: "Sync now", onclick: run(async () => {
 		state.netbox = await api("POST", "/api/v1/netbox/sync");
 		renderAll();
 		setStatus("NetBox import done");
 	}) });
+	// Re-render after the click: onEdit (on document) must still see the button inside #netbox to save the filter.
+	const reset = h("button", { type: "button", text: "Reset to default", onclick: () => {
+		n.filter = state.netbox.defaultFilter;
+		setTimeout(renderNetBox);
+	} });
+	netboxSync = sync;
+	netboxHint = h("span", { class: "muted" });
 	$("netbox").replaceChildren(
-		h("div", { class: "row" },
-			boolField("Enabled", n, "enabled", "target-source.netbox.enabled"),
-			boolField("Skip TLS verify", n, "skip-verify", "target-source.netbox.skip-verify")),
-		h("div", { class: "row" },
-			textField("URL", n, "url", "target-source.netbox.url"),
-			textField("Filter", n, "filter", "target-source.netbox.filter")),
-		h("div", { class: "row" }, h("span", { text: "API token " }), tokenInput, saveToken,
-			h("span", { class: state.netboxToken ? "status" : "muted", text: state.netboxToken ? "set" : "not set" })),
-		h("div", { class: "row" }, sync, h("span", { class: "muted", text: syncText() })),
-		state.netbox.warnings.map((w) => h("div", { class: "field-error", text: w })),
-		h("p", { class: "muted", text: "Enabled, URL, skip-verify and the filter take effect with Deploy. Sync now imports with the applied settings. Devices come and go with NetBox and need no Deploy; a device's profile, credential set and site are set in the matrix." }));
+		h("div", { class: "card" }, h("h3", { text: "Source" }), enabled,
+			n.enabled ? null : h("p", { class: "muted", text: "NetBox is off: targets come only from the Targets page." }),
+			h("p", { class: "muted", text: "Field changes take effect with Deploy. Devices come and go with NetBox and need no Deploy; a device's profile, credential set and site are set in the matrix or the target drawer." })),
+		h("fieldset", { class: "off-rest", disabled: !n.enabled },
+			h("div", { class: "card" }, h("h3", { text: "Connection" }),
+				h("div", { class: "row" }, textField("URL", n, "url", "target-source.netbox.url", { required: true })),
+				tokenRow("API token", "/api/v1/netbox/token", "netboxToken", "NetBox token saved; Sync now uses it", renderNetBox),
+				h("div", { class: "row" }, switchField("Skip TLS verify", n, "skip-verify", "target-source.netbox.skip-verify")),
+				h("p", { class: "muted", text: "The token saves at once and Sync now uses it right away." })),
+			h("div", { class: "card" }, h("h3", { text: "Import" }),
+				h("p", { class: "muted", text: "Devices tagged for monitoring are imported every 5 minutes and on Sync now. A device needs a primary IPv4 address and a telemetry_profile; the others are skipped and counted." }),
+				h("div", { class: "row" }, textField("Filter", n, "filter", "target-source.netbox.filter", { class: "wide-input" }), reset),
+				h("div", { class: "row" }, sync, netboxHint),
+				h("div", { class: "row" }, h("span", { class: "muted", text: syncText() }),
+					h("a", { href: "#targets", text: "Show in Targets" })),
+				state.netbox.warnings.length ? h("ul", { class: "field-error" }, state.netbox.warnings.map((w) => h("li", { text: w }))) : null)));
+	renderSyncState();
 }
 
 // --- matrix --------------------------------------------------------------------------------------------------------
@@ -1167,19 +1190,13 @@ function renderDefaults() {
 
 // --- otel ----------------------------------------------------------------------------------------------------------
 
-function boolField(label, obj, key, field) {
-	const box = h("input", { type: "checkbox", checked: !!obj[key] });
-	box.addEventListener("change", () => { obj[key] = box.checked; });
-	return h("label", { class: "check", "data-field": field }, box, label);
-}
-
 function textField(label, obj, key, field, props = {}) {
 	const input = h("input", { type: "text", value: obj[key] || "", "aria-label": label, ...props });
 	input.addEventListener("input", () => { obj[key] = input.value; });
 	return h("label", { "data-field": field }, label + " ", input);
 }
 
-// switchField is boolField drawn as a switch: the same draft binding and data-field. visible=false keeps the label
+// switchField is a boolean draft field drawn as a switch with its data-field. visible=false keeps the label
 // for screen readers only (a table cell names the row instead).
 function switchField(label, obj, key, field, visible = true) {
 	const box = h("input", { type: "checkbox", checked: !!obj[key] });
@@ -1188,20 +1205,19 @@ function switchField(label, obj, key, field, visible = true) {
 		visible ? label : h("span", { class: "visually-hidden", text: label }), box, h("span", { class: "track" }));
 }
 
-// tokenRow is the write-only HEC token: a password input and a button that stores it at once.
-function tokenRow() {
-	const input = h("input", { type: "password", autocomplete: "new-password", "aria-label": "HEC token" });
+// tokenRow is a write-only token: a password input and a button that stores it at once. stateKey is the state flag
+// of its set/not set pill; after runs once the token is saved.
+function tokenRow(label, path, stateKey, saved, after) {
+	const input = h("input", { type: "password", autocomplete: "new-password", "aria-label": label });
 	const btn = h("button", { type: "button", text: "Save token", onclick: run(async () => {
-		await api("PUT", "/api/v1/otel/token", { token: input.value });
+		await api("PUT", path, { token: input.value });
 		input.value = "";
-		const tok = await api("GET", "/api/v1/otel/token");
-		state.tokenSet = tok.set;
-		setStatus("HEC token saved; it takes effect with the next Deploy");
-		renderOtel();
-		renderWizard();
+		state[stateKey] = (await api("GET", path)).set;
+		setStatus(saved);
+		after();
 	}) });
-	return h("div", { class: "row" }, h("span", { text: "HEC token " }), input, btn,
-		h("span", { class: state.tokenSet ? "pill ok" : "pill", text: state.tokenSet ? "set" : "not set" }));
+	return h("div", { class: "row" }, h("span", { text: label + " " }), input, btn,
+		h("span", { class: state[stateKey] ? "pill ok" : "pill", text: state[stateKey] ? "set" : "not set" }));
 }
 
 // renderOtel: the collector switch, then the Splunk HEC, the data paths and the add-on download. With the collector
@@ -1216,11 +1232,11 @@ function renderOtel() {
 	$("otel").replaceChildren(
 		h("div", { class: "card" }, h("h3", { text: "Collector" }), enabled,
 			o.enabled ? null : h("p", { class: "muted", text: "The collector is off: no data is sent to Splunk." })),
-		h("fieldset", { class: "otel-rest", disabled: !o.enabled },
+		h("fieldset", { class: "off-rest", disabled: !o.enabled },
 			h("div", { class: "card" }, h("h3", { text: "Splunk HEC" }),
 				h("div", { class: "row" }, textField("HEC endpoint", o, "hec-endpoint", "otel.hec-endpoint",
 					{ placeholder: "from SPLUNK_HEC_ENDPOINT (environment)" })),
-				tokenRow(),
+				tokenRow("HEC token", "/api/v1/otel/token", "tokenSet", "HEC token saved; it takes effect with the next Deploy", () => { renderOtel(); renderWizard(); }),
 				h("div", { class: "row" }, switchField("Skip TLS verify", o, "skip-verify", "otel.skip-verify")),
 				h("p", { class: "muted", text: "The token saves at once and takes effect with the next Deploy. The endpoint applies with Deploy." })),
 			h("div", { class: "card" }, h("h3", { text: "Data paths" }),
@@ -1326,6 +1342,7 @@ function renderChanges() {
 	$("discardBtn").disabled = settingsChanges === 0 && state.draftError === "";
 	$("deployCount").hidden = c.total === 0;
 	$("deployCount").textContent = c.total;
+	renderSyncState();
 	const pill = $("pendingPill");
 	pill.hidden = state.user === "" || !hasPending();
 	if (state.draftError) {
@@ -1402,7 +1419,8 @@ function renderWizard() {
 	const o = state.draft.otel;
 	let content;
 	if (step === 0) {
-		content = [textField("HEC endpoint", o, "hec-endpoint", "otel.hec-endpoint"), tokenRow()];
+		content = [textField("HEC endpoint", o, "hec-endpoint", "otel.hec-endpoint"),
+			tokenRow("HEC token", "/api/v1/otel/token", "tokenSet", "HEC token saved; it takes effect with the next Deploy", () => { renderOtel(); renderWizard(); })];
 	} else if (step === 1) {
 		const used = [...new Set(Object.values(state.draft["platform-defaults"]).map((d) => d.credentials))].sort();
 		content = used.length ? used.map((n) => credentialValues(n)) : [h("p", { text: "No platform default has a credential set." })];
