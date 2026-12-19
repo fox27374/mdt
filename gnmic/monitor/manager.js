@@ -1240,7 +1240,10 @@ function renderOtel() {
 				h("p", { class: "muted", text: "Switches and indexes apply with Deploy. Turning off Syslog also stops the PAN-OS logs." })),
 			h("div", { class: "card" }, h("h3", { text: "Existing collector" }),
 				h("p", { class: "muted", text: "For a collector you run yourself: the receivers and exporters for this draft." }),
-				h("a", { class: "btn-link", href: "/api/v1/render/otel-addon.yaml", download: "otel-addon.yaml", text: "Download otel-addon.yaml" }))));
+				// The server renders no add-on while the collector is off: a link would give a 404.
+				o.enabled
+					? h("a", { class: "btn-link", href: "/api/v1/render/otel-addon.yaml", download: "otel-addon.yaml", text: "Download otel-addon.yaml" })
+					: h("p", { class: "muted", text: "No add-on while the collector is off." }))));
 }
 
 // --- changes: autosave, pending changes and Deploy -----------------------------------------------------------------
