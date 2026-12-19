@@ -158,7 +158,7 @@ const PAGE_INFO = {
 	netbox: ["NetBox", "Device import from NetBox"],
 	matrix: ["Matrix", "Profile, credential set and site per target"],
 	defaults: ["Platform defaults", "What a new target of a platform gets"],
-	otel: ["OpenTelemetry and Splunk", "Exporters, receivers and the HEC output"],
+	otel: ["Splunk output", "OpenTelemetry collector and Splunk HEC"],
 	deploy: ["Deploy", "Pending changes, the history and rollback"],
 };
 
@@ -1173,10 +1173,19 @@ function boolField(label, obj, key, field) {
 	return h("label", { class: "check", "data-field": field }, box, label);
 }
 
-function textField(label, obj, key, field) {
-	const input = h("input", { type: "text", value: obj[key] || "", "aria-label": label });
+function textField(label, obj, key, field, props = {}) {
+	const input = h("input", { type: "text", value: obj[key] || "", "aria-label": label, ...props });
 	input.addEventListener("input", () => { obj[key] = input.value; });
 	return h("label", { "data-field": field }, label + " ", input);
+}
+
+// switchField is boolField drawn as a switch: the same draft binding and data-field. visible=false keeps the label
+// for screen readers only (a table cell names the row instead).
+function switchField(label, obj, key, field, visible = true) {
+	const box = h("input", { type: "checkbox", checked: !!obj[key] });
+	box.addEventListener("change", () => { obj[key] = box.checked; });
+	return h("label", { class: "switch", "data-field": field },
+		visible ? label : h("span", { class: "visually-hidden", text: label }), box, h("span", { class: "track" }));
 }
 
 // tokenRow is the write-only HEC token: a password input and a button that stores it at once.
@@ -1192,27 +1201,49 @@ function tokenRow() {
 		renderWizard();
 	}) });
 	return h("div", { class: "row" }, h("span", { text: "HEC token " }), input, btn,
-		h("span", { class: state.tokenSet ? "status" : "muted", text: state.tokenSet ? "set" : "not set" }));
+		h("span", { class: state.tokenSet ? "pill ok" : "pill", text: state.tokenSet ? "set" : "not set" }));
 }
 
+// renderOtel: the collector switch, then the Splunk HEC, the data paths and the add-on download. With the collector
+// off the other cards stay visible but disabled (their values are kept).
 function renderOtel() {
 	const o = state.draft.otel;
 	const ix = o.indexes;
+	const enabled = switchField("Enabled", o, "enabled", "otel.enabled");
+	// Re-render after the change event: onEdit (on document) must still see the switch inside #otel to save it.
+	enabled.querySelector("input").addEventListener("change", () => setTimeout(renderOtel));
+	const row = (...cells) => h("tr", {}, cells.map((c) => h("td", {}, c)));
 	$("otel").replaceChildren(
-		h("div", { class: "row" },
-			boolField("Enabled", o, "enabled", "otel.enabled"),
-			boolField("Skip TLS verify", o, "skip-verify", "otel.skip-verify"),
-			boolField("Syslog", o, "syslog", "otel.syslog"),
-			boolField("Dial-out", o, "dial-out", "otel.dial-out")),
-		h("div", { class: "row" }, textField("HEC endpoint", o, "hec-endpoint", "otel.hec-endpoint")),
-		h("div", { class: "row" },
-			textField("Metrics index", ix, "metrics", "otel.indexes.metrics"),
-			textField("Syslog index", ix, "syslog", "otel.indexes.syslog"),
-			textField("PAN index", ix, "pan", "otel.indexes.pan")),
-		h("div", { class: "row" }, textField("PAN-OS timezone", o, "pan-timezone", "otel.pan-timezone")),
-		tokenRow(),
-		h("p", { class: "muted", text: "The HEC endpoint and the indexes apply with Deploy. The token is write-only." }),
-		h("a", { href: "/api/v1/render/otel-addon.yaml", text: "Download otel-addon.yaml for an existing collector (rendered from the saved draft)" }));
+		h("div", { class: "card" }, h("h3", { text: "Collector" }), enabled,
+			o.enabled ? null : h("p", { class: "muted", text: "The collector is off: no data is sent to Splunk." })),
+		h("fieldset", { class: "otel-rest", disabled: !o.enabled },
+			h("div", { class: "card" }, h("h3", { text: "Splunk HEC" }),
+				h("div", { class: "row" }, textField("HEC endpoint", o, "hec-endpoint", "otel.hec-endpoint",
+					{ placeholder: "from SPLUNK_HEC_ENDPOINT (environment)" })),
+				tokenRow(),
+				h("div", { class: "row" }, switchField("Skip TLS verify", o, "skip-verify", "otel.skip-verify")),
+				h("p", { class: "muted", text: "The token saves at once and takes effect with the next Deploy. The endpoint applies with Deploy." })),
+			h("div", { class: "card" }, h("h3", { text: "Data paths" }),
+				h("div", { class: "table-wrapper" }, h("table", {},
+					h("thead", {}, h("tr", {}, ["Path", "Receives", "On", "Index"].map((t) => h("th", { text: t })))),
+					h("tbody", {},
+						row(h("strong", { text: "gNMI metrics" }), "Telemetry from gnmic", h("span", { class: "muted", text: "always" }),
+							textField("Metrics index", ix, "metrics", "otel.indexes.metrics")),
+						row(h("strong", { text: "Syslog" }), "Syslog from switches", switchField("Syslog", o, "syslog", "otel.syslog", false),
+							textField("Syslog index", ix, "syslog", "otel.indexes.syslog")),
+						row(h("strong", { text: "gRPC dial-out" }), "Devices that dial in to the collector",
+							switchField("Dial-out", o, "dial-out", "otel.dial-out", false), h("span", { class: "muted", text: "Metrics index" })),
+						row(h("strong", { text: "PAN-OS logs" }), "Firewall logs", h("span", { class: "muted", text: "with Syslog" }),
+							h("div", { class: "row" },
+								textField("PAN index", ix, "pan", "otel.indexes.pan"),
+								textField("PAN-OS timezone", o, "pan-timezone", "otel.pan-timezone")))))),
+				h("p", { class: "muted", text: "Switches and indexes apply with Deploy. Turning off Syslog also stops the PAN-OS logs." })),
+			h("div", { class: "card" }, h("h3", { text: "Existing collector" }),
+				h("p", { class: "muted", text: "For a collector you run yourself: the receivers and exporters for this draft." }),
+				// The server renders no add-on while the collector is off: a link would give a 404.
+				o.enabled
+					? h("a", { class: "btn-link", href: "/api/v1/render/otel-addon.yaml", download: "otel-addon.yaml", text: "Download otel-addon.yaml" })
+					: h("p", { class: "muted", text: "No add-on while the collector is off." }))));
 }
 
 // --- changes: autosave, pending changes and Deploy -----------------------------------------------------------------
