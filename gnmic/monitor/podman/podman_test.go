@@ -156,3 +156,18 @@ func TestGetDeploymentMissingIsEmpty(t *testing.T) {
 		t.Fatalf("annotations of a new Deployment: %v", d.Spec.Template.Metadata.Annotations)
 	}
 }
+
+// An empty directory, as podman creates it for a bind mount before the monitor writes it, is not a ConfigMap.
+func TestEmptyDirIsNotFound(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "mdt-gnmic-config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.GetConfigMap(context.Background(), "mdt-gnmic-config"); !errors.Is(err, kube.ErrNotFound) {
+		t.Fatalf("empty dir: got %v, want ErrNotFound", err)
+	}
+}

@@ -63,8 +63,13 @@ func (b *Backend) GetConfigMap(_ context.Context, name string) (*kube.ConfigMap,
 	if err != nil {
 		return nil, err
 	}
+	raw, annErr := os.ReadFile(filepath.Join(dir, annotationsFile))
+	if len(data) == 0 && annErr != nil {
+		// An empty directory is not a ConfigMap: podman creates the bind-mount source before the monitor writes it.
+		return nil, kube.ErrNotFound
+	}
 	cm := &kube.ConfigMap{Metadata: kube.ObjectMeta{Name: name}, Data: data}
-	if raw, err := os.ReadFile(filepath.Join(dir, annotationsFile)); err == nil {
+	if annErr == nil {
 		if err := json.Unmarshal(raw, &cm.Metadata.Annotations); err != nil {
 			return nil, fmt.Errorf("%s annotations: %w", name, err)
 		}
