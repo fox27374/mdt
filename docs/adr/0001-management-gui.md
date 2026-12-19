@@ -31,8 +31,8 @@ The `monitor` app grows into the **mdt manager**. The read-only status view stay
   and holds manual targets; it reconciles consul every 60 s, so a consul restart without a volume loses nothing.
   Adding or removing a target restarts nothing. A "test connection" button runs gNMI Capabilities with the assigned
   credentials before a target is saved.
-- **Target model** (amended 2026-12-16, like the tags of a Cisco WLC): four menus define the objects, and a matrix
-  assigns them to the targets.
+- **Target model** (amended 2026-12-16, like the tags of a Cisco WLC): four menus define the objects, and the Targets
+  page assigns them to the targets.
   - *Subscription profiles*: named, bound to one platform (IOS-XE, NX-OS, WLC, PAN-OS), any subset of that
     platform's catalog subscriptions (e.g. `nxos_cpu_only`). mdt ships an editable `<platform>-default` with the
     catalog defaults. A profile in use cannot be deleted.
@@ -42,10 +42,10 @@ The `monitor` app grows into the **mdt manager**. The read-only status view stay
     derived from its hostname. Branch collectors will use the same object.
   - *Targets*: name, address, platform, port (default 57400, PAN-OS 9339). Manual or from NetBox (NetBox fields
     read-only).
-  - *Matrix*: one row per target with exactly one subscription profile (of its platform), one credential set and one
+  - *Targets page*: one row per target with exactly one subscription profile (of its platform), one credential set and one
     site; filters and bulk assignment. Changes go into the draft. Internally each used combination of profile and
     credential set is one consul service. Retagging restarts nothing; changing a profile's subscriptions restarts gnmic.
-  - NetBox targets (2.10.0) get the platform's default profile and credential set, or their matrix assignment. Their site
+  - NetBox targets (2.10.0) get the platform's default profile and credential set, or their assignment on the Targets page. Their site
     is the device's `telemetry_site`, else none (the hostname rule). The NetBox site object is not used, so the Splunk
     site values stay stable.
   - Settings of the earlier per-platform model are converted at load: each platform's subscriptions become
@@ -80,7 +80,7 @@ Each phase is a pull request, tested and deployed to the k3s test host.
 1. Manager image on ghcr, k8s Deployment, read-only as today.
 2. Settings model, rendering from the catalog, apply on k8s with diff, history and rollback (API only).
 3. Login and GUI forms: first-run wizard, targets, credentials, subscriptions, otel.
-4. Target model: (a) subscription profiles, credential sets, sites, targets, matrix, consul reconciler, test
+4. Target model: (a) subscription profiles, credential sets, sites, targets, Targets page assignment, consul reconciler, test
    connection (2.9.0); (b) NetBox import into the same model (2.10.0).
 5. Apply on podman.
 6. Import of the old configuration, removal of the hand-edited path, README rewrite: release 3.0.0.

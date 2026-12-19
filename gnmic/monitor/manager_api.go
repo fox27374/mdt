@@ -503,7 +503,7 @@ func writeSettings(w http.ResponseWriter, r *http.Request, s settings.Settings, 
 	w.Write(b)
 }
 
-// netboxTarget is a NetBox device as the Targets and Matrix tabs show it: its effective values.
+// netboxTarget is a NetBox device as the Targets tab shows it: its effective values.
 type netboxTarget struct {
 	Name        string `json:"name"`
 	Address     string `json:"address"`

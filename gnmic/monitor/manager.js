@@ -21,10 +21,11 @@ const state = {
 	tab: "overview", // the route: a status or a settings tab
 	manager: null, // true with manager mode, false without (no /api/v1/me), null until the first answer
 	loginWanted: false, // Log in was pressed on a status tab
-	selected: new Set(), // target names selected in the matrix
-	matrixPlatform: "",
-	matrixSite: "",
-	matrixSource: "",
+	selected: new Set(), // target names selected on the Targets page
+	targetPlatform: "", // the filters of the Targets page
+	targetSite: "",
+	targetSource: "",
+	targetSearch: "",
 	probes: {}, // target name -> the last Test connection result {ok, text, title} (the Status column)
 };
 
@@ -144,7 +145,7 @@ function run(fn) {
 // --- page shell: menu, routes and login ----------------------------------------------------------------------------
 
 const STATUS_TABS = ["overview", "system", "metrics"];
-const SETTINGS_TABS = ["profiles", "credentials", "sites", "targets", "netbox", "matrix", "defaults", "otel", "deploy"];
+const SETTINGS_TABS = ["profiles", "credentials", "sites", "targets", "netbox", "defaults", "otel", "deploy"];
 
 // PAGE_INFO: the page title and the one-line subtitle of each tab, in the header.
 const PAGE_INFO = {
@@ -156,7 +157,6 @@ const PAGE_INFO = {
 	sites: ["Sites", "Telemetry sites of the targets"],
 	targets: ["Targets", "Devices mdt subscribes to"],
 	netbox: ["NetBox", "Targets from NetBox"],
-	matrix: ["Matrix", "Profile, credential set and site per target"],
 	defaults: ["Platform defaults", "What a new target of each platform gets"],
 	otel: ["Splunk output", "OpenTelemetry collector and Splunk HEC"],
 	deploy: ["Deploy", "Pending changes, the history and rollback"],
@@ -167,7 +167,12 @@ const PAGE_INFO = {
 function route() {
 	if (edited) flushNow();
 	const [path, qs] = location.hash.slice(1).split("?");
-	const [name, item] = path.split("/"); // #sites/lab-test: the tab and the item its drawer shows
+	let [name, item] = path.split("/"); // #sites/lab-test: the tab and the item its drawer shows
+	if (name === "matrix") { // the Matrix page is part of the Targets page now
+		name = "targets";
+		item = undefined;
+		history.replaceState(null, "", "#targets");
+	}
 	let tab = [...STATUS_TABS, ...SETTINGS_TABS].includes(name) ? name : "overview";
 	if (SETTINGS_TABS.includes(tab) && state.manager !== true) tab = "overview";
 	state.tab = tab;
@@ -372,7 +377,6 @@ function renderAll() {
 	renderSites();
 	renderTargets();
 	renderNetBox();
-	renderMatrix();
 	renderDefaults();
 	renderOtel();
 	renderChanges();
@@ -406,6 +410,7 @@ async function addToDraft(add) {
 function listRow(tab, key, cells) {
 	const open = () => openItem(tab, key);
 	return h("tr", { tabindex: 0, "data-key": key, onclick: open, onkeydown: (e) => {
+		if (e.target !== e.currentTarget) return; // a control in the row (a checkbox) keeps its own keys
 		if (e.key === "Enter" || e.key === " ") {
 			e.preventDefault();
 			open();
@@ -757,15 +762,82 @@ function testControl(spec, value, orig) {
 	return h("div", { class: "row" }, button, line);
 }
 
+let shownNames = []; // the targets the list shows, in order: the range of a Shift-click
+let lastPicked = ""; // the target whose checkbox was clicked last
+
+// targetRows are the targets the filters show: platform, site, source and the search text (name or address).
+function targetRows() {
+	const q = state.targetSearch.trim().toLowerCase();
+	return allTargets().filter(({ source, t }) => (!state.targetPlatform || t.platform === state.targetPlatform)
+		&& (!state.targetSite || (state.targetSite === NONE ? !t.site : t.site === state.targetSite))
+		&& (!state.targetSource || state.targetSource === source)
+		&& (!q || t.name.toLowerCase().includes(q) || String(t.address).toLowerCase().includes(q)));
+}
+
+// pickTarget sets the selection of one row from its checkbox; a Shift-click sets the rows from the last picked one to this.
+function pickTarget(name, on, shift) {
+	const from = shownNames.indexOf(lastPicked);
+	const to = shownNames.indexOf(name);
+	const range = shift && from >= 0 ? shownNames.slice(Math.min(from, to), Math.max(from, to) + 1) : [name];
+	for (const n of range) {
+		if (on) state.selected.add(n);
+		else state.selected.delete(n);
+	}
+	lastPicked = name;
+	renderTargets();
+	document.querySelector(`#targetsBody tr[data-key="${CSS.escape(name)}"] input`)?.focus();
+}
+
 function renderTargets() {
-	const rows = allTargets();
+	const all = allTargets();
+	// A target that is gone (deleted, renamed or dropped by NetBox) leaves the selection.
+	const names = new Set(all.map(({ t }) => t.name));
+	for (const n of state.selected) {
+		if (!names.has(n)) state.selected.delete(n);
+	}
+	const platformOpts = [["", "all platforms"], ...platformNames().map((p) => [p, p])];
+	const siteOpts = [["", "all sites"], [NONE, "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
+	const sourceOpts = [["", "all sources"], ["manual", "manual"], ["NetBox", "NetBox"]];
+	const filter = (id, opts, value, set) => {
+		$(id).replaceChildren(...opts.map(([v, t]) => h("option", { value: v, text: t, selected: v === value })));
+		$(id).onchange = (e) => { set(e.target.value); renderTargets(); };
+	};
+	filter("targetPlatform", platformOpts, state.targetPlatform, (v) => { state.targetPlatform = v; });
+	filter("targetSite", siteOpts, state.targetSite, (v) => { state.targetSite = v; });
+	filter("targetSource", sourceOpts, state.targetSource, (v) => { state.targetSource = v; });
+
+	const rows = targetRows();
+	shownNames = rows.map(({ t }) => t.name);
 	$("targetsBody").replaceChildren(...rows.map(({ source, t }) => {
 		const p = state.probes[t.name];
 		const s = !p ? "untested" : p.ok ? "ok" : "failed";
-		return listRow("targets", t.name, [t.name, t.address, t.platform, t.port, t.site || "(hostname)", source,
-			h("span", { title: (p && p.title) || null }, h("span", { class: "dot " + s }), s)]);
+		const box = h("input", { type: "checkbox", checked: state.selected.has(t.name), "aria-label": "select " + t.name,
+			onclick: (e) => {
+				e.stopPropagation(); // the row opens the drawer, the checkbox only selects
+				pickTarget(t.name, box.checked, e.shiftKey);
+			} });
+		const row = listRow("targets", t.name, [t.name, t.address, t.platform, t.port, t.profile || "", t.credentials || "",
+			t.site || "(hostname)", source, h("span", { title: (p && p.title) || null }, h("span", { class: "dot " + s }), s)]);
+		row.prepend(h("td", {}, box));
+		return row;
 	}));
-	if (!rows.length) $("targetsBody").append(emptyRow(8, "No target yet."));
+	if (!all.length) $("targetsBody").append(emptyRow(11, "No target yet."));
+	else if (!rows.length) $("targetsBody").append(emptyRow(11, "No target matches the filters."));
+
+	const headAll = $("targetAll");
+	headAll.checked = rows.length > 0 && rows.every(({ t }) => state.selected.has(t.name));
+	headAll.onchange = () => {
+		for (const { t } of rows) {
+			if (headAll.checked) state.selected.add(t.name);
+			else state.selected.delete(t.name);
+		}
+		renderTargets();
+	};
+	$("targetCount").textContent = `${rows.length} shown, ${state.selected.size} selected`;
+	renderBulk();
+	$("bulkBar").hidden = !state.selected.size;
+	$("bulkCount").textContent = `${state.selected.size} selected`;
+	$("targetsSection").classList.toggle("has-bulk", state.selected.size > 0);
 }
 
 // targetDrawer edits a manual target or the assignment of a NetBox device (its name, address and platform come from
@@ -1049,7 +1121,7 @@ function renderNetBox() {
 	$("netbox").replaceChildren(
 		h("div", { class: "card" }, h("h3", { text: "Source" }), enabled,
 			n.enabled ? null : h("p", { class: "muted", text: "NetBox is off: targets come only from the Targets page." }),
-			h("p", { class: "muted", text: "Field changes take effect with Deploy. Devices come and go with NetBox and need no Deploy; a device's profile, credential set and site are set in the matrix or the target drawer." })),
+			h("p", { class: "muted", text: "Field changes take effect with Deploy. Devices come and go with NetBox and need no Deploy; a device's profile, credential set and site are set on the Targets page or in the target drawer." })),
 		h("fieldset", { class: "off-rest", disabled: !n.enabled },
 			h("div", { class: "card" }, h("h3", { text: "Connection" }),
 				h("div", { class: "row" }, textField("URL", n, "url", "target-source.netbox.url", { required: true })),
@@ -1066,70 +1138,11 @@ function renderNetBox() {
 	renderSyncState();
 }
 
-// --- matrix --------------------------------------------------------------------------------------------------------
+// --- targets: bulk assign (the bar under the list) ----------------------------------------------------------------
 
-// matrixEntries are the rows the filters show: platform, site and source.
-function matrixEntries() {
-	return allTargets().filter(({ source, t }) => (!state.matrixPlatform || t.platform === state.matrixPlatform)
-		&& (!state.matrixSite || (state.matrixSite === NONE ? !t.site : t.site === state.matrixSite))
-		&& (!state.matrixSource || state.matrixSource === source));
-}
-
-function renderMatrix() {
-	const platformOpts = [["", "all platforms"], ...platformNames().map((p) => [p, p])];
-	const siteOpts = [["", "all sites"], [NONE, "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
-	const sourceOpts = [["", "all sources"], ["manual", "manual"], ["NetBox", "NetBox"]];
-	$("matrixPlatform").replaceChildren(...platformOpts.map(([v, t]) => h("option", { value: v, text: t, selected: v === state.matrixPlatform })));
-	$("matrixSite").replaceChildren(...siteOpts.map(([v, t]) => h("option", { value: v, text: t, selected: v === state.matrixSite })));
-	$("matrixSource").replaceChildren(...sourceOpts.map(([v, t]) => h("option", { value: v, text: t, selected: v === state.matrixSource })));
-	$("matrixPlatform").onchange = (e) => { state.matrixPlatform = e.target.value; renderMatrix(); };
-	$("matrixSite").onchange = (e) => { state.matrixSite = e.target.value; renderMatrix(); };
-	$("matrixSource").onchange = (e) => { state.matrixSource = e.target.value; renderMatrix(); };
-
-	const rows = matrixEntries();
-	const body = $("matrixBody");
-	body.replaceChildren(...rows.map((e) => matrixRow(e)));
-	if (!rows.length) body.append(h("tr", {}, h("td", { colspan: 7, class: "muted", text: "No target matches the filters." })));
-	const all = $("matrixAll");
-	all.checked = rows.length > 0 && rows.every((e) => state.selected.has(e.t.name));
-	all.onchange = () => {
-		for (const e of rows) {
-			if (all.checked) state.selected.add(e.t.name);
-			else state.selected.delete(e.t.name);
-		}
-		renderMatrix();
-	};
-	$("matrixCount").textContent = `${rows.length} shown, ${state.selected.size} selected`;
-	renderBulk();
-}
-
-// assignNetBox saves the matrix choice of a NetBox device as its netbox-assignments entry (in the draft).
+// assignNetBox saves the choice of a NetBox device as its netbox-assignments entry (in the draft).
 function assignNetBox(t) {
 	state.draft["netbox-assignments"][t.name] = { profile: t.profile, credentials: t.credentials, ...(t.site ? { site: t.site } : {}) };
-}
-
-// matrixRow is one target. A NetBox device's change is saved as its assignment; a manual target is its draft object.
-function matrixRow({ source, t }) {
-	const box = h("input", { type: "checkbox", checked: state.selected.has(t.name), "aria-label": "select " + t.name });
-	box.addEventListener("change", () => {
-		if (box.checked) state.selected.add(t.name);
-		else state.selected.delete(t.name);
-		renderMatrix();
-	});
-	const save = (fn) => (v) => {
-		fn(v);
-		if (source === "NetBox") assignNetBox(t);
-	};
-	const profileOpts = profilesFor(t.platform).map((p) => [p, p]);
-	const siteOpts = [["", "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
-	return h("tr", { "data-field": source === "NetBox" ? "netbox" : "targets" },
-		h("td", {}, box),
-		h("td", { text: t.name }),
-		h("td", { text: t.platform }),
-		h("td", {}, profileOpts.length ? select("profile of " + t.name, profileOpts, t.profile, save((v) => { t.profile = v; })) : h("span", { class: "muted", text: "no profile for " + t.platform })),
-		h("td", {}, select("credential set of " + t.name, sets().map((s) => [s, s]), t.credentials, save((v) => { t.credentials = v; }))),
-		h("td", {}, select("site of " + t.name, siteOpts, t.site || "", save((v) => { t.site = v; }))),
-		h("td", { text: source }));
 }
 
 // renderBulk fills the bulk choices: every profile (with its platform), every set, every site.
@@ -1137,16 +1150,31 @@ function renderBulk() {
 	const profOpts = [[KEEP, "keep"], ...Object.keys(profiles()).sort().map((p) => [p, `${p} (${profiles()[p].platform})`])];
 	const setOpts = [[KEEP, "keep"], ...sets().map((s) => [s, s])];
 	const siteOpts = [[KEEP, "keep"], [NONE, "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
-	$("bulkProfile").replaceChildren(...profOpts.map(([v, t]) => h("option", { value: v, text: t })));
-	$("bulkCredentials").replaceChildren(...setOpts.map(([v, t]) => h("option", { value: v, text: t })));
-	$("bulkSite").replaceChildren(...siteOpts.map(([v, t]) => h("option", { value: v, text: t })));
+	// The choices stay as they were picked: a redraw after a checkbox click must not reset them.
+	const fill = (id, opts) => {
+		const prev = $(id).value;
+		$(id).replaceChildren(...opts.map(([v, t]) => h("option", { value: v, text: t })));
+		$(id).value = prev;
+		if ($(id).selectedIndex < 0) $(id).selectedIndex = 0;
+	};
+	fill("bulkProfile", profOpts);
+	fill("bulkCredentials", setOpts);
+	fill("bulkSite", siteOpts);
 }
 
+$("targetSearch").addEventListener("input", (e) => {
+	state.targetSearch = e.target.value;
+	renderTargets();
+});
+$("bulkClearBtn").addEventListener("click", () => {
+	state.selected.clear();
+	renderTargets();
+});
 $("bulkApplyBtn").addEventListener("click", run(async () => {
 	const pr = $("bulkProfile").value;
 	const cr = $("bulkCredentials").value;
 	const si = $("bulkSite").value;
-	if (!state.selected.size) throw new ApiError(400, ["matrix: no target selected"]);
+	if (!state.selected.size) throw new ApiError(400, ["targets: no target selected"]);
 	let changed = 0;
 	let skipped = 0;
 	for (const { source, t } of allTargets()) {
@@ -1193,8 +1221,8 @@ function renderDefaults() {
 		h("div", { class: "table-wrapper" }, h("table", {},
 			h("thead", {}, h("tr", {}, ["Platform", "Port", "Subscription profile", "Credential set", "Targets"].map((t) => h("th", { text: t })))),
 			h("tbody", {}, rows))),
-		h("p", { class: "muted" }, "Existing targets keep their profile and credential set; change them in the ",
-			h("a", { href: "#matrix", text: "Matrix" }), ".")));
+		h("p", { class: "muted" }, "Existing targets keep their profile and credential set; change them on the ",
+			h("a", { href: "#targets", text: "Targets page" }), ".")));
 }
 
 // --- otel ----------------------------------------------------------------------------------------------------------

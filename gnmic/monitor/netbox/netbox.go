@@ -83,7 +83,7 @@ func Build(devs []apiDevice, c *catalog.Catalog) ([]Device, int) {
 }
 
 // Resolve returns the NetBox targets with their profile, credential set and site, and warnings. A device gets its
-// matrix assignment, else its platform default with its telemetry_site. A device whose name a manual target has is
+// Targets page assignment, else its platform default with its telemetry_site. A device whose name a manual target has is
 // left out: the manual target wins. Nothing when NetBox is off in s.
 func Resolve(s settings.Settings, r Result, c *catalog.Catalog) ([]settings.Target, []string) {
 	if !s.TargetSource.NetBox.Enabled {

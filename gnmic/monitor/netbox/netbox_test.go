@@ -130,7 +130,7 @@ func TestResolveManualWinsAssignmentsAndDefaults(t *testing.T) {
 	s.Targets = []settings.Target{{Name: "core01", Address: "10.0.0.5", Port: 57400, Platform: "nxos", Profile: "nxos-default", Credentials: "SWITCH"}}
 	s.SubscriptionProfiles["iosxe-lab"] = settings.SubscriptionProfile{Platform: "iosxe", Subscriptions: []string{"xe_cpu_stats"}}
 	s.NetBoxAssignments = map[string]settings.NetBoxAssignment{
-		"site1-sw01":  {Profile: "iosxe-lab", Credentials: "FW", Site: ""},             // matrix choice: wins over telemetry_site
+		"site1-sw01":  {Profile: "iosxe-lab", Credentials: "FW", Site: ""},             // Targets page choice: wins over telemetry_site
 		"site1-fw01":  {Profile: "nxos-default", Credentials: "SWITCH", Site: "site1"}, // profile of another platform
 		"gone-device": {Profile: "iosxe-lab", Credentials: "FW"},                       // not in the import: ignored
 	}

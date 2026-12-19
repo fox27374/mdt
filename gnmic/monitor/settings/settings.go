@@ -70,7 +70,7 @@ type Target struct {
 	Site        string `yaml:"site,omitempty"`
 }
 
-// NetBoxAssignment is the matrix choice for a NetBox device: its profile, credential set and site (empty: no site).
+// NetBoxAssignment is the Targets page choice for a NetBox device: its profile, credential set and site (empty: no site).
 // Without one, the platform default applies and the site is the device's telemetry_site.
 type NetBoxAssignment struct {
 	Profile     string `yaml:"profile"`

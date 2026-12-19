@@ -156,8 +156,8 @@ Collectors are the gnmic pods, found by the label `app=gnmic`.
 ### Forms in the browser
 
 Open https://localhost:8443/ and log in with Log in in the header. The status pages need no login. The Settings heading
-in the left menu then lists the settings pages: subscription profiles, credential sets, sites, targets, NetBox, the
-matrix, platform defaults and the Splunk output settings. "Unsaved changes" appears next to Save draft while
+in the left menu then lists the settings pages: subscription profiles, credential sets, sites, targets, NetBox, platform
+defaults and the Splunk output settings. "Unsaved changes" appears next to Save draft while
 the page differs from the saved draft; the Changes column on the right shows the diff (targets, sites, assignments)
 before the rendered configs, with Save draft, Apply and the history with Rollback. A first-run wizard
 opens while the history has no admin apply; Skip hides it. The add-on for an existing collector is at
@@ -165,7 +165,7 @@ opens while the history has no admin apply; Skip hides it. The add-on for an exi
 
 ### Target model
 
-The settings have four kinds of objects; the matrix assigns them to the targets:
+The settings have four kinds of objects; the Targets page assigns them to the targets:
 
 - *Subscription profiles*: a name, a platform (IOS-XE, NX-OS, WLC, PAN-OS) and any subset of that platform's catalog
   subscriptions. `<platform>-default` is the catalog default. A profile used by a target or a platform default cannot be
@@ -178,8 +178,8 @@ The settings have four kinds of objects; the matrix assigns them to the targets:
   and shows the gNMI version and the number of models. The credentials come from `mdt-credentials`, else from
   `gnmic-env` (read only, the same keys `<SET>_USERNAME` and `<SET>_PASSWORD`).
 
-The matrix has one row per target with its profile (of its platform), credential set and site, filters by platform and
-site, and a bulk bar for the selected rows. A profile of another platform is skipped in the bulk assignment.
+The Targets page has one row per target with its profile (of its platform), credential set and site, filters by platform,
+site and source, a search box, and a bulk bar for the selected rows. A profile of another platform is skipped in the bulk assignment.
 
 Every change goes into the draft; Apply deploys it. The API takes the whole draft, so the menus are the draft's JSON
 (`GET`/`PUT /api/v1/draft?format=json`): `subscription-profiles`, `platform-defaults`, `sites`, `targets`.
@@ -206,7 +206,7 @@ effect at once.
 The import runs every 5 minutes and on Sync now (`POST /api/v1/netbox/sync`). The last result is kept in ConfigMap
 `mdt-netbox-targets`. A failed fetch keeps the devices of the last good import and shows the error; the status view
 component `netbox` shows "N devices, M skipped, last sync <time>" or the error. Adding or removing a device in NetBox needs
-no Apply. A device's profile, credential set and site are set in the matrix (saved as `netbox-assignments` in the
+no Apply. A device's profile, credential set and site are set on the Targets page (saved as `netbox-assignments` in the
 settings and applied with Apply); without an assignment it gets its platform's default profile and credential set.
 
 A NetBox device whose name a manual target also has is left out: the manual target wins, and the Targets tab warns.
