@@ -375,6 +375,60 @@ function renderAll() {
 	renderChanges();
 }
 
+// --- add popups ----------------------------------------------------------------------------------------------------
+
+function errorText(e) {
+	return e instanceof ApiError ? e.errors.join("; ") : String(e.message || e);
+}
+
+// addPopup wires an Add button to its popup. The button resets the popup and runs prepare (it fills the selects),
+// then shows it. Add runs submit: a throw keeps the popup open with the error; a return closes it. Cancel and Escape
+// close it without a change.
+function addPopup(buttonId, dialogId, submit, prepare = () => {}) {
+	const dialog = $(dialogId);
+	const form = dialog.querySelector("form");
+	const err = dialog.querySelector(".dialog-error");
+	const fail = (msg) => {
+		err.textContent = msg;
+		err.hidden = !msg;
+	};
+	$(buttonId).addEventListener("click", () => {
+		form.reset();
+		fail("");
+		prepare();
+		dialog.showModal();
+		form.querySelector("input, select").focus();
+	});
+	dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+	form.addEventListener("submit", async (e) => {
+		e.preventDefault();
+		fail("");
+		try {
+			await submit();
+			form.reset();
+			dialog.close();
+		} catch (x) {
+			fail(errorText(x));
+		}
+	});
+}
+
+// addToDraft adds to the draft and saves it now. A draft the server rejects is undone, so the popup shows why and
+// the draft is as it was.
+async function addToDraft(add) {
+	const before = JSON.stringify(state.draft);
+	add();
+	edited = true; // the save loop only sends an edit it has been told about
+	renderAll();
+	try {
+		await putDraft();
+	} catch (e) {
+		state.draft = JSON.parse(before);
+		renderAll();
+		throw e;
+	}
+}
+
 // --- subscription profiles -----------------------------------------------------------------------------------------
 
 function renderProfiles() {
@@ -383,7 +437,6 @@ function renderProfiles() {
 	const names = Object.keys(profiles()).sort();
 	root.replaceChildren(...names.map((n) => profileCard(n, profiles()[n], subs)));
 	if (!names.length) root.append(h("p", { class: "muted", text: "No subscription profile yet." }));
-	$("newProfilePlatform").replaceChildren(...platformNames().map((p) => h("option", { value: p, text: p })));
 }
 
 // profileCard is one profile: name, platform, the subscriptions of the platform as checkboxes, and delete.
@@ -438,18 +491,15 @@ async function renameProfile(oldName, newName) {
 	renderAll();
 }
 
-$("addProfileBtn").addEventListener("click", run(async () => {
-	const input = $("newProfileName");
-	const name = input.value.trim();
-	const platform = $("newProfilePlatform").value;
+addPopup("addProfileBtn", "profileDialog", () => {
+	const name = $("profileName").value.trim();
+	const platform = $("profilePlatform").value;
 	if (!profileNameRe.test(name) || name in profiles()) {
 		throw new ApiError(400, [`subscription-profiles.${name || "new"}: name must be lower case letters, digits, _ or -, and free`]);
 	}
 	const subscriptions = platformOf(platform).subscriptions.filter((sn) => subInfo(sn).default);
-	profiles()[name] = { platform, subscriptions };
-	input.value = "";
-	renderAll();
-}));
+	return addToDraft(() => { state.draft["subscription-profiles"][name] = { platform, subscriptions }; });
+}, () => $("profilePlatform").replaceChildren(...platformNames().map((p) => h("option", { value: p, text: p }))));
 
 // --- credentials ---------------------------------------------------------------------------------------------------
 
@@ -496,11 +546,9 @@ function credentialCard(name) {
 	nameIn.addEventListener("change", run(revertOnError(nameIn, name, () => renameSet(name, nameIn.value.trim()))));
 	const save = h("button", { type: "button", text: "Save values", onclick: run(async () => {
 		await putDraft();
-		await api("PUT", "/api/v1/credentials/" + encodeURIComponent(name), { username: user.value, password: pass.value });
+		await saveValues(name, user.value, pass.value);
 		user.value = "";
 		pass.value = "";
-		setStatus(`values saved for ${name}; they take effect with the next Deploy`);
-		await refreshStatus();
 		renderCredentials();
 	}) });
 	const del = h("button", { type: "button", text: "Delete set", onclick: run(async () => {
@@ -533,16 +581,34 @@ function renderCredentials() {
 	if (!names.length) root.append(h("p", { class: "muted", text: "No credential set yet." }));
 }
 
-$("addSetBtn").addEventListener("click", run(async () => {
-	const input = $("newSetName");
-	const name = input.value.trim();
+// saveValues writes the write-only values of a set. The draft must be saved first: the server keeps values only for
+// a set it knows.
+async function saveValues(name, username, password) {
+	await api("PUT", "/api/v1/credentials/" + encodeURIComponent(name), { username, password });
+	setStatus(`values saved for ${name}; they take effect with the next Deploy`);
+	await refreshStatus();
+}
+
+addPopup("addSetBtn", "setDialog", async () => {
+	const name = $("setName").value.trim();
+	const user = $("setUser").value;
+	const pass = $("setPass").value;
 	if (!setNameRe.test(name) || name in state.draft["credential-sets"]) {
 		throw new ApiError(400, [`credential-sets.${name || "new"}: name must start with a letter, then letters, digits, _ or -, and be free`]);
 	}
-	state.draft["credential-sets"][name] = derivePrefix(name);
-	input.value = "";
+	if ((user === "") !== (pass === "")) {
+		throw new ApiError(400, [`credential-sets.${name}: give a username and a password together, or neither`]);
+	}
+	await addToDraft(() => { state.draft["credential-sets"][name] = derivePrefix(name); });
+	if (user === "") return;
+	try {
+		await saveValues(name, user, pass);
+	} catch (e) {
+		renderAll();
+		throw new Error(`${name} is added, but its values are not saved: ${errorText(e)}`);
+	}
 	renderAll();
-}));
+});
 
 // --- sites ---------------------------------------------------------------------------------------------------------
 
@@ -570,7 +636,7 @@ function siteCard(name, site) {
 		}
 		renderAll();
 	})));
-	const desc = h("input", { type: "text", value: site.description || "", "aria-label": "description of " + name });
+	const desc = h("input", { type: "text", value: site.description || "", placeholder: "description", "aria-label": "description of " + name });
 	desc.addEventListener("input", () => { site.description = desc.value; });
 	const del = h("button", { type: "button", text: "Delete site", onclick: run(async () => {
 		const users = siteUsers(name);
@@ -579,19 +645,17 @@ function siteCard(name, site) {
 		renderAll();
 	}) });
 	return h("div", { class: "card", "data-field": "sites." + name },
-		h("div", { class: "row" }, h("span", { text: "Name " }), nameIn, desc, del));
+		h("div", { class: "row" }, h("span", { text: "Name " }), nameIn, h("span", { text: "Description " }), desc, del));
 }
 
-$("addSiteBtn").addEventListener("click", run(async () => {
-	const name = $("newSiteName").value.trim();
+addPopup("addSiteBtn", "siteDialog", () => {
+	const name = $("siteName").value.trim();
+	const description = $("siteDescription").value.trim();
 	if (!siteNameRe.test(name) || name in sitesOf()) {
 		throw new ApiError(400, [`sites.${name || "new"}: name must be lower case letters, digits and dashes, and free`]);
 	}
-	sitesOf()[name] = { description: $("newSiteDescription").value.trim() };
-	$("newSiteName").value = "";
-	$("newSiteDescription").value = "";
-	renderAll();
-}));
+	return addToDraft(() => { state.draft.sites[name] = { description }; });
+});
 
 // --- targets -------------------------------------------------------------------------------------------------------
 
@@ -609,7 +673,6 @@ function renderTargets() {
 	const rows = allTargets();
 	body.replaceChildren(...rows.map((e, i) => (e.source === "manual" ? targetRow(e.t, i) : netboxTargetRow(e.t))));
 	if (!rows.length) body.append(h("tr", {}, h("td", { colspan: 8, class: "muted", text: "No target yet." })));
-	$("newTargetPlatform").replaceChildren(...platformNames().map((p) => h("option", { value: p, text: p })));
 }
 
 // probeText is the short text of a failed probe; the raw error goes into the tooltip.
@@ -690,21 +753,48 @@ function netboxTargetRow(t) {
 		h("td", {}));
 }
 
-$("addTargetBtn").addEventListener("click", run(async () => {
-	const name = $("newTargetName").value.trim();
-	const address = $("newTargetAddress").value.trim();
-	const platform = $("newTargetPlatform").value;
+// The target popup: the port, profile and credential set follow the platform's defaults until the user types a port.
+let targetPortTyped = false;
+$("targetPort").addEventListener("input", () => { targetPortTyped = true; });
+$("targetPlatform").addEventListener("change", () => fillTargetDefaults());
+
+function prepareTargetPopup() {
+	targetPortTyped = false;
+	$("targetPlatform").replaceChildren(...platformNames().map((p) => h("option", { value: p, text: p })));
+	$("targetSite").replaceChildren(h("option", { value: "", text: "(hostname)" }),
+		...Object.keys(sitesOf()).sort().map((s) => h("option", { value: s, text: s })));
+	$("targetCredentials").replaceChildren(...sets().map((s) => h("option", { value: s, text: s })));
+	fillTargetDefaults();
+}
+
+function fillTargetDefaults() {
+	const platform = $("targetPlatform").value;
+	const cp = platformOf(platform);
+	const d = state.draft["platform-defaults"][platform] || {};
+	if (cp && !targetPortTyped) $("targetPort").value = cp.port;
+	$("targetProfile").replaceChildren(...profilesFor(platform).map((n) => h("option", { value: n, text: n })));
+	$("targetProfile").value = d.profile || "";
+	$("targetCredentials").value = d.credentials || "";
+}
+
+addPopup("addTargetBtn", "targetDialog", () => {
+	const name = $("targetName").value.trim();
+	const address = $("targetAddress").value.trim();
+	const platform = $("targetPlatform").value;
+	const profile = $("targetProfile").value;
+	const credentials = $("targetCredentials").value;
 	if (!hostNameRe.test(name) || state.draft.targets.some((t) => t.name === name)) {
 		throw new ApiError(400, [`targets[new].name: ${name || "name is required"} must be a free lower case host name`]);
 	}
 	if (!address) throw new ApiError(400, ["targets[new].address: required"]);
-	const d = state.draft["platform-defaults"][platform];
-	if (!d) throw new ApiError(400, [`platform-defaults.${platform}: no default profile and credential set for ${platform}`]);
-	state.draft.targets.push({ name, address, port: platformOf(platform).port, platform, profile: d.profile, credentials: d.credentials, site: "" });
-	$("newTargetName").value = "";
-	$("newTargetAddress").value = "";
-	renderAll();
-}));
+	if (!profile) throw new ApiError(400, [`targets[new].profile: required; no subscription profile of ${platform}`]);
+	if (!credentials) throw new ApiError(400, ["targets[new].credentials: required"]);
+	const port = parseInt($("targetPort").value, 10) || 0;
+	const site = $("targetSite").value;
+	return addToDraft(() => {
+		state.draft.targets.push({ name, address, port, platform, profile, credentials, site });
+	});
+}, prepareTargetPopup);
 
 // --- netbox --------------------------------------------------------------------------------------------------------
 
