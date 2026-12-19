@@ -400,8 +400,11 @@ function addPopup(buttonId, dialogId, submit, prepare = () => {}) {
 		form.querySelector("input, select").focus();
 	});
 	dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+	let busy = false; // a second Enter while the add runs would add twice
 	form.addEventListener("submit", async (e) => {
 		e.preventDefault();
+		if (busy) return;
+		busy = true;
 		fail("");
 		try {
 			await submit();
@@ -409,6 +412,8 @@ function addPopup(buttonId, dialogId, submit, prepare = () => {}) {
 			dialog.close();
 		} catch (x) {
 			fail(errorText(x));
+		} finally {
+			busy = false;
 		}
 	});
 }
@@ -424,7 +429,9 @@ async function addToDraft(add) {
 		await putDraft();
 	} catch (e) {
 		state.draft = JSON.parse(before);
+		state.draftError = ""; // the server still holds the draft from before, which it accepted
 		renderAll();
+		renderChanges();
 		throw e;
 	}
 }
