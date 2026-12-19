@@ -140,20 +140,32 @@ func registerManagerAPI(mux *http.ServeMux, m *apply.Manager, kick func(), nb *n
 			apiError(w, http.StatusBadRequest, err)
 			return
 		}
-		if err := m.SetDraft(s); err != nil {
+		if err := m.SetDraft(r.Context(), s); err != nil {
 			apiError(w, http.StatusBadRequest, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
+	mux.HandleFunc("DELETE /api/v1/draft", auth(func(w http.ResponseWriter, r *http.Request, _ string) {
+		if err := m.DiscardDraft(r.Context()); err != nil {
+			apiError(w, http.StatusInternalServerError, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	// ?format=json gives the diff with its per-section summary and total; the default is the diff text.
 	mux.HandleFunc("GET /api/v1/diff", read(func(w http.ResponseWriter, r *http.Request) {
-		d, err := m.Diff(r.Context())
+		c, err := m.Changes(r.Context())
 		if err != nil {
 			apiError(w, http.StatusInternalServerError, err)
 			return
 		}
+		if r.URL.Query().Get("format") == "json" {
+			writeJSON(w, http.StatusOK, c)
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		io.WriteString(w, d)
+		io.WriteString(w, c.Diff)
 	}))
 	mux.HandleFunc("POST /api/v1/apply", auth(func(w http.ResponseWriter, r *http.Request, who string) {
 		e, err := m.Apply(r.Context(), who)

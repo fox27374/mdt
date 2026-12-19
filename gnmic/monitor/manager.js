@@ -1,4 +1,5 @@
-// The manager page (ADR 0001, phases 3b, 4a and 4b): forms on the draft, the diff, Apply, history and the write-only values.
+// The manager page (ADR 0001, phases 3b, 4a and 4b): forms on the draft, autosave, the pending changes, Deploy, history and
+// the write-only values.
 // The draft is edited as JSON (GET /api/v1/draft?format=json); the API takes it back as JSON too. Secret values go
 // straight to their endpoints and are never kept in this page after the request.
 "use strict";
@@ -10,9 +11,9 @@ const state = {
 	tokenSet: false,
 	netbox: { enabled: false, targets: [], skipped: 0, fetchedAt: "", error: "", warnings: [] }, // GET /api/v1/netbox
 	netboxToken: false,
-	savedDraft: "", // the draft as the server last had it (JSON): the "Unsaved changes" check
 	history: [],
-	diff: "",
+	changes: { diff: "", summary: [], total: 0 }, // GET /api/v1/diff?format=json: what Deploy would do
+	draftError: "", // the server's error for the last draft save; "" when the draft is valid
 	user: "",
 	mustChange: false,
 	wizardSkipped: false,
@@ -142,7 +143,7 @@ function run(fn) {
 // --- page shell: menu, routes and login ----------------------------------------------------------------------------
 
 const STATUS_TABS = ["overview", "system", "metrics"];
-const SETTINGS_TABS = ["profiles", "credentials", "sites", "targets", "netbox", "matrix", "defaults", "otel"];
+const SETTINGS_TABS = ["profiles", "credentials", "sites", "targets", "netbox", "matrix", "defaults", "otel", "deploy"];
 
 // PAGE_INFO: the page title and the one-line subtitle of each tab, in the header.
 const PAGE_INFO = {
@@ -157,11 +158,13 @@ const PAGE_INFO = {
 	matrix: ["Matrix", "Profile, credential set and site per target"],
 	defaults: ["Platform defaults", "What a new target of a platform gets"],
 	otel: ["OpenTelemetry and Splunk", "Exporters, receivers and the HEC output"],
+	deploy: ["Deploy", "Pending changes, the history and rollback"],
 };
 
 // route shows the tab named in the hash (#metrics?filters for the metrics tab): its menu item, its panel, and the status
 // or settings part of the page. A settings tab needs a login. Without manager mode there are no settings: the tab is overview.
 function route() {
+	if (edited) flushNow();
 	const [name, qs] = location.hash.slice(1).split("?");
 	let tab = [...STATUS_TABS, ...SETTINGS_TABS].includes(name) ? name : "overview";
 	if (SETTINGS_TABS.includes(tab) && state.manager !== true) tab = "overview";
@@ -181,6 +184,8 @@ function route() {
 	if (settings) window.statusView.hide();
 	else window.statusView.show(tab, new URLSearchParams(qs || ""));
 	$("settingsMenu").hidden = !(manager && loggedIn);
+	$("deployMenu").hidden = !(manager && loggedIn);
+	renderChanges();
 	$("loginBtn").hidden = !manager || loggedIn;
 	$("loginForm").hidden = !(manager && !loggedIn && (state.loginWanted || settings));
 	$("passwordForm").hidden = !(loggedIn && state.mustChange);
@@ -258,23 +263,23 @@ async function loadAll() {
 async function loadDraft() {
 	state.draft = await api("GET", "/api/v1/draft?format=json");
 	ensureShape();
-	state.savedDraft = JSON.stringify(state.draft);
+	savedDraft = JSON.stringify(state.draft);
+	state.draftError = "";
 }
 
 // refreshStatus reads what the server holds besides the draft: credential status, token status, history, diff, NetBox.
 async function refreshStatus() {
-	const [creds, tok, hist, diff, nbTok] = await Promise.all([
+	const [creds, tok, hist, nbTok] = await Promise.all([
 		api("GET", "/api/v1/credentials"),
 		api("GET", "/api/v1/otel/token"),
 		api("GET", "/api/v1/history"),
-		api("GET", "/api/v1/diff"),
 		api("GET", "/api/v1/netbox/token"),
 	]);
 	state.creds = creds;
 	state.tokenSet = tok.set;
 	state.history = hist;
-	state.diff = diff;
 	state.netboxToken = nbTok.set;
+	await refreshChanges();
 	await refreshNetBox();
 }
 
@@ -297,16 +302,16 @@ function ensureShape() {
 	d.otel.indexes = d.otel.indexes || {};
 }
 
-async function refreshDiff() {
-	state.diff = await api("GET", "/api/v1/diff");
+// refreshChanges reads what Deploy would do: the summary per section, the diff and the total.
+async function refreshChanges() {
+	state.changes = await api("GET", "/api/v1/diff?format=json");
 }
 
-// putDraft saves the form state as the draft. Every action that depends on the server's draft calls it first.
+// putDraft saves the draft now and fails when the server rejects it. Every action that depends on the server's draft
+// calls it first.
 async function putDraft() {
-	await api("PUT", "/api/v1/draft", state.draft);
-	state.savedDraft = JSON.stringify(state.draft);
-	await refreshDiff();
-	await refreshNetBox();
+	await flushDraft();
+	if (state.draftError) throw new ApiError(400, [state.draftError]);
 }
 
 // --- helpers on the draft ------------------------------------------------------------------------------------------
@@ -368,7 +373,6 @@ function renderAll() {
 	renderDefaults();
 	renderOtel();
 	renderChanges();
-	renderHistory();
 }
 
 // --- subscription profiles -----------------------------------------------------------------------------------------
@@ -495,7 +499,7 @@ function credentialCard(name) {
 		await api("PUT", "/api/v1/credentials/" + encodeURIComponent(name), { username: user.value, password: pass.value });
 		user.value = "";
 		pass.value = "";
-		setStatus(`values saved for ${name}; they take effect with the next Apply`);
+		setStatus(`values saved for ${name}; they take effect with the next Deploy`);
 		await refreshStatus();
 		renderCredentials();
 	}) });
@@ -514,7 +518,7 @@ function credentialCard(name) {
 		await putDraft();
 		await refreshStatus();
 		renderAll();
-		setStatus(`set ${name} removed; the values go with the next Apply`);
+		setStatus(`set ${name} removed; the values go with the next Deploy`);
 	}) });
 	return h("div", { class: "card", "data-field": "credential-sets." + name },
 		h("div", { class: "row" }, h("span", { text: "Name " }), nameIn, h("span", { class: "muted", text: "prefix " + prefix }),
@@ -739,7 +743,7 @@ function renderNetBox() {
 			h("span", { class: state.netboxToken ? "status" : "muted", text: state.netboxToken ? "set" : "not set" })),
 		h("div", { class: "row" }, sync, h("span", { class: "muted", text: syncText() })),
 		state.netbox.warnings.map((w) => h("div", { class: "field-error", text: w })),
-		h("p", { class: "muted", text: "Enabled, URL, skip-verify and the filter take effect with Apply. Sync now imports with the applied settings. Devices come and go with NetBox and need no Apply; a device's profile, credential set and site are set in the matrix." }));
+		h("p", { class: "muted", text: "Enabled, URL, skip-verify and the filter take effect with Deploy. Sync now imports with the applied settings. Devices come and go with NetBox and need no Deploy; a device's profile, credential set and site are set in the matrix." }));
 }
 
 // --- matrix --------------------------------------------------------------------------------------------------------
@@ -887,7 +891,7 @@ function tokenRow() {
 		input.value = "";
 		const tok = await api("GET", "/api/v1/otel/token");
 		state.tokenSet = tok.set;
-		setStatus("HEC token saved; it takes effect with the next Apply");
+		setStatus("HEC token saved; it takes effect with the next Deploy");
 		renderOtel();
 		renderWizard();
 	}) });
@@ -911,62 +915,141 @@ function renderOtel() {
 			textField("PAN index", ix, "pan", "otel.indexes.pan")),
 		h("div", { class: "row" }, textField("PAN-OS timezone", o, "pan-timezone", "otel.pan-timezone")),
 		tokenRow(),
-		h("p", { class: "muted", text: "The HEC endpoint and the indexes apply with Save draft and Apply. The token is write-only." }),
+		h("p", { class: "muted", text: "The HEC endpoint and the indexes apply with Deploy. The token is write-only." }),
 		h("a", { href: "/api/v1/render/otel-addon.yaml", text: "Download otel-addon.yaml for an existing collector (rendered from the saved draft)" }));
 }
 
-// --- changes -------------------------------------------------------------------------------------------------------
+// --- changes: autosave, pending changes and Deploy -----------------------------------------------------------------
 
-function renderChanges() {
-	$("diff").textContent = state.diff || "No pending changes.";
-	updateDirty();
+// The draft saves itself: an edit schedules a save AUTOSAVE_MS later, and one save runs at a time (an edit made during
+// a save starts the next one when it ends). A rejected draft keeps the page's edits; draftError says why.
+const AUTOSAVE_MS = 800;
+let savedDraft = ""; // the draft as the server last accepted it (JSON)
+let edited = false; // an edit the save loop has not sent yet
+let saveTimer = null;
+let pendingSave = null; // the running save loop
+
+// onEdit marks an edit of the settings forms and schedules the save. The Deploy page has no draft to save.
+function onEdit(e) {
+	if (state.draft === null || !$("settingsView").contains(e.target) || e.target.closest('[data-tab="deploy"]')) return;
+	edited = true;
+	clearTimeout(saveTimer);
+	saveTimer = setTimeout(flushNow, AUTOSAVE_MS);
 }
 
-// hasUnsaved: the page's draft differs from the one the server has (every edit, before Save draft).
-function hasUnsaved() {
-	return state.draft !== null && JSON.stringify(state.draft) !== state.savedDraft;
+// flushDraft saves the edits now: a save in flight is joined, not repeated.
+function flushDraft() {
+	clearTimeout(saveTimer);
+	saveTimer = null;
+	if (!pendingSave) pendingSave = saveLoop().finally(() => { pendingSave = null; });
+	return pendingSave;
 }
 
-function updateDirty() {
-	$("dirty").hidden = !hasUnsaved();
+async function saveLoop() {
+	while (edited) {
+		edited = false;
+		const json = JSON.stringify(state.draft);
+		if (json === savedDraft) continue;
+		try {
+			await api("PUT", "/api/v1/draft", state.draft);
+			savedDraft = json;
+			state.draftError = "";
+		} catch (e) {
+			if (!(e instanceof ApiError) || e.status !== 400) throw e;
+			state.draftError = e.errors.join("; ");
+		}
+		await refreshChanges();
+		await refreshNetBox();
+	}
+	renderChanges();
 }
 
-// Edits of the forms change the draft in place; the page marks them, and the leave-page guard asks before a reload.
-document.addEventListener("input", updateDirty);
-document.addEventListener("change", updateDirty);
+const flushNow = run(flushDraft);
+
+document.addEventListener("input", onEdit);
+document.addEventListener("change", onEdit);
+document.addEventListener("click", onEdit);
 window.addEventListener("beforeunload", (e) => {
-	if (!hasUnsaved()) return;
+	if (!state.draftError && saveTimer === null && pendingSave === null) return;
 	e.preventDefault();
 	e.returnValue = "";
 });
 
-$("saveDraftBtn").addEventListener("click", run(async () => {
-	await putDraft();
-	renderChanges();
-	setStatus("draft saved");
-}));
+// hasPending: a settings change, a secret change or an invalid draft: the history's rollback waits for it.
+function hasPending() {
+	return state.changes.total > 0 || state.draftError !== "";
+}
 
-const applyNow = run(async () => {
+// describeSection says what changed in a section, e.g. "targets: 2 added, 1 changed".
+function describeSection(s) {
+	const parts = [[s.added, "added"], [s.changed, "changed"], [s.removed, "removed"]]
+		.filter(([n]) => n > 0)
+		.map(([n, what]) => `${n} ${what}`);
+	return `${s.section}: ${parts.join(", ")}`;
+}
+
+// renderChanges shows the pending changes: the header pill, the count on the Deploy menu item and the Deploy page.
+function renderChanges() {
+	const c = state.changes;
+	const secrets = c.summary.find((s) => s.section === "secrets");
+	const settingsChanges = c.total - (secrets ? secrets.changed : 0);
+	$("changeSummary").replaceChildren(...c.summary.map((s) => h("li", { text: describeSection(s) })));
+	$("diff").textContent = c.diff || "No pending changes.";
+	$("deployBtn").disabled = c.total === 0 || state.draftError !== "";
+	$("discardBtn").disabled = settingsChanges === 0 && state.draftError === "";
+	$("deployCount").hidden = c.total === 0;
+	$("deployCount").textContent = c.total;
+	const pill = $("pendingPill");
+	pill.hidden = state.user === "" || !hasPending();
+	if (state.draftError) {
+		pill.className = "pending-pill error";
+		pill.textContent = "Draft invalid: " + state.draftError;
+		pill.title = state.draftError;
+	} else {
+		pill.className = "pending-pill warn";
+		pill.textContent = `● ${c.total} pending ${c.total === 1 ? "change" : "changes"}`;
+		pill.title = "Show the pending changes";
+	}
+	renderHistory();
+}
+
+const deployNow = run(async () => {
 	await putDraft();
 	const entry = await api("POST", "/api/v1/apply");
 	await loadDraft();
 	await refreshStatus();
 	renderAll();
-	setStatus("applied: " + entry.summary);
+	setStatus("deployed: " + entry.summary);
 });
-$("applyBtn").addEventListener("click", applyNow);
+$("deployBtn").addEventListener("click", deployNow);
+
+// discardNow drops the settings draft. Pending secret changes stay: they are written already.
+const discardNow = run(async () => {
+	edited = false;
+	clearTimeout(saveTimer);
+	saveTimer = null;
+	if (pendingSave) await pendingSave.catch(() => {});
+	await api("DELETE", "/api/v1/draft");
+	await loadDraft();
+	await refreshStatus();
+	renderAll();
+	setStatus("changes discarded");
+});
+$("discardBtn").addEventListener("click", discardNow);
+
 
 // --- history -------------------------------------------------------------------------------------------------------
 
 function renderHistory() {
 	const body = $("historyBody");
+	const pending = hasPending();
 	body.replaceChildren(...state.history.map((e) => h("tr", {},
 		h("td", { text: e.id }),
 		h("td", { text: new Date(e.time).toLocaleString() }),
 		h("td", { text: e.who }),
 		h("td", { text: e.summary }),
-		h("td", {}, h("button", { type: "button", text: "Rollback", onclick: run(async () => {
-			if (!confirm(`Roll back to version ${e.id}? It is applied as a new version.`)) return;
+		h("td", {}, h("button", { type: "button", text: "Rollback", disabled: pending,
+			title: pending ? "Deploy or discard pending changes first" : null, onclick: run(async () => {
 			await api("POST", "/api/v1/rollback/" + e.id);
 			await refreshStatus();
 			renderAll();
@@ -977,7 +1060,7 @@ function renderHistory() {
 
 // --- wizard --------------------------------------------------------------------------------------------------------
 
-const wizardSteps = ["HEC endpoint and token", "Credentials of the platform defaults", "Review the changes", "Apply"];
+const wizardSteps = ["HEC endpoint and token", "Credentials of the platform defaults", "Review the changes", "Deploy"];
 
 // wizardNeeded: the history has no entry from an admin apply, only the baseline the monitor writes at its start.
 function wizardNeeded() {
@@ -997,10 +1080,10 @@ function renderWizard() {
 		const used = [...new Set(Object.values(state.draft["platform-defaults"]).map((d) => d.credentials))].sort();
 		content = used.length ? used.map((n) => credentialCard(n)) : [h("p", { text: "No platform default has a credential set." })];
 	} else if (step === 2) {
-		content = [h("pre", { text: state.diff || "No pending changes." })];
+		content = [h("pre", { text: state.changes.diff || "No pending changes." })];
 	} else {
-		content = [h("p", { text: "Apply deploys the draft and the stored values to the collectors." }),
-			h("button", { type: "button", class: "primary", text: "Apply", onclick: applyNow })];
+		content = [h("p", { text: "Deploy applies the draft and the stored values to the collectors." }),
+			h("button", { type: "button", class: "primary", text: "Deploy", onclick: deployNow })];
 	}
 	box.replaceChildren(
 		h("h2", { text: `First-run setup: step ${step + 1} of ${wizardSteps.length}, ${wizardSteps[step]}` }),
@@ -1008,7 +1091,7 @@ function renderWizard() {
 		h("div", { class: "row" },
 			h("button", { type: "button", text: "Back", disabled: step === 0, onclick: () => { state.wizardStep--; renderWizard(); } }),
 			step < wizardSteps.length - 1 ? h("button", { type: "button", text: "Next", onclick: run(async () => {
-				if (step < 2) await putDraft(); // the review and the Apply work on the saved draft
+				if (step < 2) await putDraft(); // the review and the Deploy work on the saved draft
 				state.wizardStep++;
 				renderWizard();
 			}) }) : null,

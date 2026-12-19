@@ -57,7 +57,7 @@ func TestDiffShowsSettingsFirst(t *testing.T) {
 	m, _ := newTestManager(t)
 	s := drop(t)
 	s.TargetSource.NetBox.Filter = "tag=lab"
-	if err := m.SetDraft(s); err != nil {
+	if err := m.SetDraft(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	d, err := m.Diff(ctx)

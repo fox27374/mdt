@@ -159,7 +159,7 @@ func login(t *testing.T, h http.Handler, pw string) *http.Cookie {
 
 func TestManagerAPIReadsNeedLogin(t *testing.T) {
 	mux, _ := newAPI(t, true)
-	for _, path := range []string{"/api/v1/settings", "/api/v1/draft", "/api/v1/diff", "/api/v1/history", "/api/v1/catalog"} {
+	for _, path := range []string{"/api/v1/settings", "/api/v1/draft", "/api/v1/diff", "/api/v1/diff?format=json", "/api/v1/history", "/api/v1/catalog"} {
 		if rec := do(t, mux, "GET", path, "", ""); rec.Code != http.StatusUnauthorized {
 			t.Errorf("GET %s without login = %d, want 401", path, rec.Code)
 		}
@@ -326,5 +326,29 @@ func TestNetBoxTokenIsWriteOnlyAndViewHasNoSecret(t *testing.T) {
 	}
 	if rec := do(t, mux, "GET", "/api/v1/netbox", "", ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("netbox view without login: %d", rec.Code)
+	}
+}
+
+func TestManagerAPIDiscardDraftAndChangeSummary(t *testing.T) {
+	mux, _ := newAPI(t, true)
+	if rec := do(t, mux, "DELETE", "/api/v1/draft", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Errorf("DELETE draft without login = %d, want 401", rec.Code)
+	}
+	draft := strings.Replace(do(t, mux, "GET", "/api/v1/settings", "", "s3cret").Body.String(),
+		"metrics: cisco_metrics", "metrics: other_metrics", 1)
+	if rec := do(t, mux, "PUT", "/api/v1/draft", draft, "s3cret"); rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT draft: %d %s", rec.Code, rec.Body)
+	}
+	var c apply.Changes
+	rec := do(t, mux, "GET", "/api/v1/diff?format=json", "", "s3cret")
+	if err := json.Unmarshal(rec.Body.Bytes(), &c); err != nil || c.Total == 0 || len(c.Summary) == 0 || !strings.Contains(c.Diff, "other_metrics") {
+		t.Fatalf("diff json: %v %s", err, rec.Body)
+	}
+	if rec := do(t, mux, "DELETE", "/api/v1/draft", "", "s3cret"); rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE draft: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, mux, "GET", "/api/v1/diff?format=json", "", "s3cret")
+	if !strings.Contains(rec.Body.String(), `"summary":[]`) || !strings.Contains(rec.Body.String(), `"total":0`) {
+		t.Errorf("diff json after discard: %s", rec.Body)
 	}
 }
