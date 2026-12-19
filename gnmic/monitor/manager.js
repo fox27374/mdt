@@ -157,7 +157,7 @@ const PAGE_INFO = {
 	targets: ["Targets", "Devices mdt subscribes to"],
 	netbox: ["NetBox", "Targets from NetBox"],
 	matrix: ["Matrix", "Profile, credential set and site per target"],
-	defaults: ["Platform defaults", "What a new target of a platform gets"],
+	defaults: ["Platform defaults", "What a new target of each platform gets"],
 	otel: ["Splunk output", "OpenTelemetry collector and Splunk HEC"],
 	deploy: ["Deploy", "Pending changes, the history and rollback"],
 };
@@ -188,7 +188,7 @@ function route() {
 	$("settingsMenu").hidden = !(manager && loggedIn);
 	$("deployMenu").hidden = !(manager && loggedIn);
 	renderChanges();
-	syncDrawer(tab, item && decodeURIComponent(item));
+	syncDrawer(tab, item && decodeURIComponent(item), new URLSearchParams(qs || ""));
 	$("loginBtn").hidden = !manager || loggedIn;
 	$("loginForm").hidden = !(manager && !loggedIn && (state.loginWanted || settings));
 	$("passwordForm").hidden = !(loggedIn && state.mustChange);
@@ -449,11 +449,12 @@ function renameProfile(oldName, newName) {
 	}
 }
 
-function profileDrawer(name) {
+function profileDrawer(name, params = new URLSearchParams()) {
 	let orig = name === "new" ? "" : name;
 	const p = orig ? profiles()[orig] : null;
 	if (orig && !p) return null;
-	const first = platformNames()[0] || "";
+	const preset = params.get("platform"); // #profiles/new?platform=nxos: the platform of a new profile
+	const first = platformNames().includes(preset) ? preset : platformNames()[0] || "";
 	const value = p ? { name: orig, platform: p.platform, subscriptions: [...p.subscriptions] }
 		: { name: "", platform: first, subscriptions: defaultSubscriptions(first) };
 	const spec = {
@@ -897,12 +898,12 @@ function openItem(tab, item) {
 
 // syncDrawer shows the drawer the hash names. It runs on every route and once the draft is loaded, so a reload opens the
 // drawer again; an item that does not exist drops the item from the hash.
-function syncDrawer(tab, item) {
+function syncDrawer(tab, item, params) {
 	const open = !!item && !!EDITORS[tab] && !$("settingsView").hidden;
 	if (drawer && open && drawer.tab === tab && drawer.item === item) return;
 	dropDrawer();
 	if (!open) return;
-	const spec = EDITORS[tab](item);
+	const spec = EDITORS[tab](item, params);
 	if (spec) openDrawer(tab, item, spec);
 	else history.replaceState(null, "", `#${tab}`);
 }
@@ -1169,8 +1170,7 @@ $("bulkApplyBtn").addEventListener("click", run(async () => {
 // --- platform defaults ---------------------------------------------------------------------------------------------
 
 function renderDefaults() {
-	const root = $("defaults");
-	root.replaceChildren(...platformNames().map((platform) => {
+	const rows = platformNames().map((platform) => {
 		const d = state.draft["platform-defaults"][platform] || { profile: "", credentials: "" };
 		const profOpts = profilesFor(platform).map((p) => [p, p]);
 		const change = (field) => (v) => {
@@ -1178,14 +1178,23 @@ function renderDefaults() {
 			cur[field] = v;
 			state.draft["platform-defaults"][platform] = cur;
 		};
-		return h("div", { class: "card", "data-field": "platform-defaults." + platform },
-			h("div", { class: "row" }, h("span", { text: platform + " " }),
-				h("span", { class: "muted", text: "profile " }),
-				profOpts.length ? select("default profile of " + platform, profOpts, d.profile, change("profile"))
-					: h("span", { class: "muted", text: "no profile for " + platform + " yet" }),
-				h("span", { class: "muted", text: "credential set " }),
-				select("default credential set of " + platform, sets().map((s) => [s, s]), d.credentials, change("credentials"))));
-	}));
+		const profile = profOpts.length ? select("default profile of " + platform, profOpts, d.profile, change("profile"))
+			: h("span", {}, h("span", { class: "muted", text: "No profile yet · " }),
+				h("a", { href: "#profiles/new?platform=" + encodeURIComponent(platform), text: "Add profile" }));
+		const targets = allTargets().filter(({ t }) => t.platform === platform).length;
+		return h("tr", { "data-field": "platform-defaults." + platform },
+			h("td", { text: platform }),
+			h("td", { text: String(platformOf(platform).port) }),
+			h("td", {}, profile),
+			h("td", {}, select("default credential set of " + platform, sets().map((s) => [s, s]), d.credentials, change("credentials"))),
+			h("td", { text: String(targets) }));
+	});
+	$("defaults").replaceChildren(h("div", { class: "card" },
+		h("div", { class: "table-wrapper" }, h("table", {},
+			h("thead", {}, h("tr", {}, ["Platform", "Port", "Subscription profile", "Credential set", "Targets"].map((t) => h("th", { text: t })))),
+			h("tbody", {}, rows))),
+		h("p", { class: "muted" }, "Existing targets keep their profile and credential set; change them in the ",
+			h("a", { href: "#matrix", text: "Matrix" }), ".")));
 }
 
 // --- otel ----------------------------------------------------------------------------------------------------------
