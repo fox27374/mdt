@@ -26,7 +26,7 @@ spec:
       containers:
         - name: monitor
           # Built from gnmic/monitor/Containerfile by .github/workflows; scripts/bump-version rewrites the tag.
-          image: ghcr.io/fox27374/mdt-monitor:2.16.0
+          image: ghcr.io/fox27374/mdt-monitor:2.17.0
           env:
             # Service names in this namespace. Podman-only checks (HOSTS, CONTAINER_EXPORTERS, LOCAL_HOST_NAME)
             # stay unset, so they are skipped.
