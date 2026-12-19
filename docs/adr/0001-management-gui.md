@@ -50,8 +50,9 @@ The `monitor` app grows into the **mdt manager**. The read-only status view stay
     site values stay stable.
   - Settings of the earlier per-platform model are converted at load: each platform's subscriptions become
     `<platform>-default`, its credential set the platform default.
-- **Apply**: changes collect in a draft, the GUI shows the diff of the rendered configs, Apply deploys them. The last
-  10 applies can be rolled back; the history is the audit log. Changes to subscriptions, processors or otel restart
+- **Deploy**: changes autosave into a draft (stored in the settings ConfigMap), a header pill counts the pending
+  changes, and the Deploy page shows the per-section summary and the diff of the rendered configs. Deploy applies
+  them; Discard drops the draft. The last 10 applies can be rolled back; the history is the audit log. Changes to subscriptions, processors or otel restart
   the affected components.
 - **podman apply**: the manager only writes files and a restart marker; a systemd path unit on the host restarts the
   containers. The podman socket is not mounted into the manager.

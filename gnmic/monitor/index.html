@@ -817,19 +817,8 @@
 			color: var(--muted);
 		}
 
-		/* Changes sit in a sticky right column on the settings tabs. */
-		.layout { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 20px; align-items: start; }
-		.layout .content { min-width: 0; }
-		.layout .changes { position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow: auto; }
-		.layout .changes pre { white-space: pre-wrap; word-break: break-word; }
-
-		@media (max-width: 1100px) {
-			.layout { grid-template-columns: minmax(0, 1fr); }
-			.layout .changes { position: static; max-height: none; }
-		}
-
-		/* Cards: sections, the wizard and the Changes aside */
-		section, .wizard, aside.changes {
+		/* Cards: sections and the wizard */
+		section, .wizard {
 			background: var(--panel);
 			border: 1px solid var(--line);
 			border-radius: var(--radius);
@@ -837,7 +826,7 @@
 			margin-bottom: 20px;
 		}
 
-		section h2, .wizard h2, aside.changes h2 {
+		section h2, .wizard h2 {
 			font-size: 16px;
 			font-weight: 600;
 			margin: 0 0 12px;
@@ -913,7 +902,11 @@
 		td button { white-space: nowrap; }
 
 		.status { color: var(--ok); margin-left: 8px; }
-		.dirty { color: var(--warn); margin-left: 8px; font-weight: 500; }
+		/* The pending-changes pill in the top bar, and the count on the Deploy menu item. */
+		.pending-pill { display: inline-block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 500; text-decoration: none; }
+		.pending-pill.warn { color: var(--warn); border: 1px solid var(--warn); }
+		.pending-pill.error { color: var(--error); border: 1px solid var(--error); }
+		.menu .count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background-color: var(--warn); color: #000; font-size: 11px; font-weight: 600; text-align: center; }
 		.test-result.ok { color: var(--ok); }
 		.test-result.fail { color: var(--error); }
 
@@ -955,6 +948,12 @@
 						<li><a href="#otel" data-tab="otel" title="OpenTelemetry and Splunk"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="menu-label">OpenTelemetry and Splunk</span></a></li>
 					</ul>
 				</div>
+				<div class="menu" id="deployMenu" hidden>
+					<h2>Deploy</h2>
+					<ul>
+						<li><a id="tabDeploy" href="#deploy" data-tab="deploy" title="Deploy"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg><span class="menu-label">Deploy</span><span class="count" id="deployCount" hidden></span></a></li>
+					</ul>
+				</div>
 				</div>
 			</nav>
 
@@ -965,6 +964,7 @@
 				<p id="pageSubtitle">Pipeline health</p>
 			</div>
 			<div class="auth">
+				<a id="pendingPill" class="pending-pill" href="#deploy" hidden></a>
 				<span class="version">v__VERSION__</span>
 				<button type="button" id="loginBtn" hidden>Log in</button>
 				<span id="whoami" hidden></span>
@@ -1135,7 +1135,6 @@
 				<div id="settingsView" hidden>
 				<div class="wizard" id="wizard" hidden></div>
 
-			<div class="layout">
 			<div class="content">
 
 			<section data-tab="profiles">
@@ -1154,7 +1153,7 @@
 
 			<section data-tab="credentials" hidden>
 				<h2>Credential sets</h2>
-				<p class="muted">Write-only: the values are stored in the mdt-credentials Secret and are never shown again. Saving a value takes effect with the next Apply.</p>
+				<p class="muted">Write-only: the values are stored in the mdt-credentials Secret and are never shown again. Saving a value takes effect with the next Deploy.</p>
 				<div id="credentials"></div>
 				<div class="card">
 					<div class="row">
@@ -1180,7 +1179,7 @@
 
 			<section data-tab="targets" hidden>
 				<h2>Targets</h2>
-				<p class="muted">Devices to monitor. The port defaults to the platform's port. Test connection runs a gNMI Capabilities call with the target's credential set. Manual targets take effect with the next Apply and are registered in consul. NetBox devices (source NetBox) are read-only here: set their profile, credential set and site in the matrix.</p>
+				<p class="muted">Devices to monitor. The port defaults to the platform's port. Test connection runs a gNMI Capabilities call with the target's credential set. Manual targets take effect with the next Deploy and are registered in consul. NetBox devices (source NetBox) are read-only here: set their profile, credential set and site in the matrix.</p>
 				<div class="table-wrapper">
 					<table>
 						<thead><tr><th>Name</th><th>Address</th><th>Platform</th><th>Port</th><th>Site</th><th>Source</th><th>Test connection</th><th></th></tr></thead>
@@ -1243,7 +1242,17 @@
 			</section>
 
 
-			<section>
+			<section data-tab="deploy" hidden>
+				<h2>Deploy</h2>
+				<p class="muted">Changes are saved as you edit them. Deploy applies the pending changes to the collectors; Discard drops the pending settings.</p>
+				<ul id="changeSummary"></ul>
+				<pre id="diff"></pre>
+				<div class="row">
+					<button type="button" id="deployBtn" class="primary">Deploy</button>
+					<button type="button" id="discardBtn">Discard changes</button>
+					<span class="status" id="status"></span>
+				</div>
+				<p class="muted">Pending secret changes are not discarded: enter a value again to change it.</p>
 				<h2>History</h2>
 				<p class="muted">Each applied version. Rollback applies that version again as a new entry. Secret values are never part of the history.</p>
 				<div class="table-wrapper">
@@ -1253,19 +1262,6 @@
 					</table>
 				</div>
 			</section>
-			</div>
-
-			<aside class="changes" aria-label="Changes">
-				<h2>Changes</h2>
-				<div class="row">
-					<button type="button" id="saveDraftBtn">Save draft</button>
-					<span class="dirty" id="dirty" hidden>Unsaved changes</span>
-					<button type="button" id="applyBtn" class="primary">Apply</button>
-					<span class="status" id="status"></span>
-				</div>
-				<h3>Pending changes</h3>
-				<pre id="diff"></pre>
-			</aside>
 			</div>
 				</div>
 			</main>

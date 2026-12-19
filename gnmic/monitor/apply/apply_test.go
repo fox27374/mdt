@@ -173,7 +173,7 @@ func TestSetDraftNamesInvalidField(t *testing.T) {
 	m, _ := newTestManager(t)
 	s := settings.Default()
 	s.Site = "BAD SITE"
-	err := m.SetDraft(s)
+	err := m.SetDraft(context.Background(), s)
 	if err == nil || !strings.Contains(err.Error(), "site:") {
 		t.Errorf("err = %v, want a site error", err)
 	}
@@ -187,7 +187,7 @@ func TestDiffAndApplyRestartsOnlyChanged(t *testing.T) {
 	}
 
 	// Dropping a subscription changes the gnmic config only.
-	if err := m.SetDraft(drop(t)); err != nil {
+	if err := m.SetDraft(context.Background(), drop(t)); err != nil {
 		t.Fatal(err)
 	}
 	d, err := m.Diff(ctx)
@@ -218,7 +218,7 @@ func TestDiffAndApplyRestartsOnlyChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Otel.Indexes.Metrics = "other_metrics"
-	if err := m.SetDraft(s); err != nil {
+	if err := m.SetDraft(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Apply(ctx, "test"); err != nil {
@@ -235,7 +235,7 @@ func TestHistoryKeepsLastTen(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		s := settings.Default()
 		s.Site = fmt.Sprintf("site%d", i)
-		if err := m.SetDraft(s); err != nil {
+		if err := m.SetDraft(context.Background(), s); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := m.Apply(ctx, "test"); err != nil {
@@ -259,14 +259,14 @@ func TestRollbackAppliesOldVersion(t *testing.T) {
 	m, _ := newTestManager(t)
 	s := settings.Default()
 	s.Site = "first"
-	if err := m.SetDraft(s); err != nil {
+	if err := m.SetDraft(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Apply(ctx, "test"); err != nil {
 		t.Fatal(err)
 	}
 	s.Site = "second"
-	if err := m.SetDraft(s); err != nil {
+	if err := m.SetDraft(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Apply(ctx, "test"); err != nil {
@@ -322,7 +322,7 @@ func TestApplyRetryAfterFailedPatch(t *testing.T) {
 	ctx := context.Background()
 	m, f := newTestManager(t)
 	f.failPatch["gnmic"] = true
-	if err := m.SetDraft(drop(t)); err != nil {
+	if err := m.SetDraft(context.Background(), drop(t)); err != nil {
 		t.Fatal(err)
 	}
 	_, err := m.Apply(ctx, "test")
@@ -338,7 +338,7 @@ func TestApplyRetryAfterFailedPatch(t *testing.T) {
 	if m.draft == nil {
 		t.Fatal("draft cleared by a failed apply")
 	}
-	if err := m.SetDraft(drop(t)); err != nil {
+	if err := m.SetDraft(context.Background(), drop(t)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Apply(ctx, "test"); err != nil {
@@ -353,7 +353,7 @@ func TestApplyRetryAfterFailedPatch(t *testing.T) {
 
 	// Same settings again: nothing changed, nothing patched.
 	f.patches = nil
-	if err := m.SetDraft(drop(t)); err != nil {
+	if err := m.SetDraft(context.Background(), drop(t)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Apply(ctx, "test"); err != nil {
@@ -370,7 +370,7 @@ func TestSettingsOnlyChangeAddsHistory(t *testing.T) {
 	// A target changes the settings but no rendered file (phase 4 targets come from consul).
 	s := settings.Default()
 	s.Targets = []settings.Target{{Name: "sw1", Address: "10.0.0.1", Port: 57400, Platform: "iosxe", Profile: "iosxe-default", Credentials: "SWITCH"}}
-	if err := m.SetDraft(s); err != nil {
+	if err := m.SetDraft(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	e, err := m.Apply(ctx, "test")
@@ -388,7 +388,7 @@ func TestSettingsOnlyChangeAddsHistory(t *testing.T) {
 	}
 
 	// The same settings again change nothing: no entry.
-	if err := m.SetDraft(s); err != nil {
+	if err := m.SetDraft(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Apply(ctx, "test"); err != nil {

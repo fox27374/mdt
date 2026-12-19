@@ -2,16 +2,17 @@
 // ConfigMaps, the last applied versions in a history ConfigMap. Apply writes the ConfigMaps and restarts the
 // Deployments whose config changed; Rollback applies an old version again.
 //
-// The draft is kept in memory: a monitor restart drops it, which is acceptable for a single replica. The applied
-// settings are never lost.
+// The draft is stored in the settings ConfigMap next to the applied settings, so a monitor restart keeps it.
 package apply
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ import (
 const (
 	settingsMap   = "mdt-settings"
 	settingsKey   = "settings.yaml"
+	draftKey      = "draft.yaml" // the pending settings, in the settings ConfigMap
 	historyMap    = "mdt-settings-history"
 	historyKeep   = 10
 	gnmicMap      = "mdt-gnmic-config"
@@ -145,6 +147,13 @@ func (m *Manager) initialize(ctx context.Context) error {
 	if err := m.baseline(ctx, s); err != nil {
 		return err
 	}
+	draft, err := m.storedDraft(ctx)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.draft = draft
+	m.mu.Unlock()
 	files, err := m.deployedFiles(ctx)
 	if err != nil {
 		return err
@@ -182,48 +191,111 @@ func (m *Manager) Draft(ctx context.Context) (settings.Settings, error) {
 	return m.Current(ctx)
 }
 
-// SetDraft validates s against the catalog and keeps it as the draft. Validation errors name the fields.
-func (m *Manager) SetDraft(s settings.Settings) error {
+// SetDraft validates s against the catalog and keeps it as the draft, stored until Apply or DiscardDraft. Validation
+// errors name the fields.
+func (m *Manager) SetDraft(ctx context.Context, s settings.Settings) error {
 	if err := s.Validate(m.cat); err != nil {
 		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	b, err := settingsYAML(s)
+	if err != nil {
+		return err
+	}
+	if err := m.setSettingsKeys(ctx, map[string]string{draftKey: string(b)}); err != nil {
+		return err
+	}
 	m.draft = &s
 	return nil
 }
 
-// Diff returns the pending secret changes (one line each, values never shown), then the unified diff of the deployed
-// configs against the draft's rendered configs, one section per file. It is "" when nothing is pending.
+// DiscardDraft drops the draft. The pending secret changes stay: they are written already.
+func (m *Manager) DiscardDraft(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.setSettingsKeys(ctx, map[string]string{draftKey: ""}); err != nil {
+		return err
+	}
+	m.draft = nil
+	return nil
+}
+
+// Section counts the changes of one settings section (or of the pending secrets) against the applied settings.
+// Collections count entries by key (targets by name); other sections count as one change.
+type Section struct {
+	Section string `json:"section"`
+	Added   int    `json:"added"`
+	Changed int    `json:"changed"`
+	Removed int    `json:"removed"`
+}
+
+// Changes is what Deploy would do: the diff text, the sections changed, and the total number of changes.
+type Changes struct {
+	Diff    string    `json:"diff"`
+	Summary []Section `json:"summary"`
+	Total   int       `json:"total"`
+}
+
+// settingsSections are the top-level settings sections in the order the summary shows them. The bool says whether
+// a section is a collection (its entries are counted) or one object.
+var settingsSections = []struct {
+	name       string
+	collection bool
+}{
+	{"site", false}, {"credential-sets", true}, {"platform-defaults", true}, {"subscription-profiles", true},
+	{"sites", true}, {"targets", true}, {"target-source", false}, {"netbox-assignments", true}, {"otel", false},
+}
+
+// Diff returns the diff text of Changes.
 func (m *Manager) Diff(ctx context.Context) (string, error) {
+	c, err := m.Changes(ctx)
+	return c.Diff, err
+}
+
+// Changes returns the pending secret changes (one line each, values never shown), then the unified diff of the
+// deployed configs against the draft's rendered configs, one section per file, and the summary per section. The
+// diff is "" when nothing is pending.
+func (m *Manager) Changes(ctx context.Context) (Changes, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out strings.Builder
+	c := Changes{Summary: []Section{}}
 	if m.draft != nil {
 		// The settings first: targets, sites and assignments change no rendered file.
 		cur, err := m.readData(ctx, settingsMap)
 		if err != nil {
-			return "", err
+			return c, err
 		}
 		sb, err := settingsYAML(*m.draft)
 		if err != nil {
-			return "", err
+			return c, err
 		}
 		out.WriteString(strings.Replace(Unified("settings", cur[settingsKey], string(sb)), "--- deployed/settings\n", "--- settings\n", 1))
+		if c.Summary, err = m.summarize(ctx, *m.draft); err != nil {
+			return c, err
+		}
 	}
 	pending, err := m.pending(ctx)
 	if err != nil {
-		return "", err
+		return c, err
 	}
 	for _, k := range sortedKeys(pending) {
 		out.WriteString(pending[k] + "\n")
 	}
+	if len(pending) > 0 {
+		c.Summary = append(c.Summary, Section{Section: "secrets", Changed: len(pending)})
+	}
+	for _, sec := range c.Summary {
+		c.Total += sec.Added + sec.Changed + sec.Removed
+	}
 	if m.draft == nil {
-		return out.String(), nil
+		c.Diff = out.String()
+		return c, nil
 	}
 	files, err := render.Render(*m.draft, m.cat)
 	if err != nil {
-		return "", err
+		return c, err
 	}
 	for _, d := range deployed {
 		b, ok := files[d.file]
@@ -232,11 +304,101 @@ func (m *Manager) Diff(ctx context.Context) (string, error) {
 		}
 		old, err := m.readData(ctx, d.configMap)
 		if err != nil {
-			return "", err
+			return c, err
 		}
 		out.WriteString(Unified(d.file, old[d.file], string(b)))
 	}
-	return out.String(), nil
+	c.Diff = out.String()
+	return c, nil
+}
+
+// summarize compares the draft with the applied settings section by section. The caller holds mu.
+func (m *Manager) summarize(ctx context.Context, draft settings.Settings) ([]Section, error) {
+	cur, err := m.Current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	a, err := sectionValues(cur)
+	if err != nil {
+		return nil, err
+	}
+	b, err := sectionValues(draft)
+	if err != nil {
+		return nil, err
+	}
+	out := []Section{}
+	for _, sec := range settingsSections {
+		s := Section{Section: sec.name}
+		if sec.collection {
+			s.Added, s.Changed, s.Removed = countEntries(a[sec.name], b[sec.name])
+		} else if !sameJSON(a[sec.name], b[sec.name]) {
+			s.Changed = 1
+		}
+		if s.Added+s.Changed+s.Removed > 0 {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// sectionValues returns the settings as their YAML sections: section name to decoded value.
+func sectionValues(s settings.Settings) (map[string]any, error) {
+	b, err := settingsYAML(s)
+	if err != nil {
+		return nil, err
+	}
+	var v map[string]any
+	if err := yaml.Unmarshal(b, &v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// countEntries compares two collections by key; a missing collection is empty.
+func countEntries(a, b any) (added, changed, removed int) {
+	ea, eb := entries(a), entries(b)
+	for k, v := range eb {
+		old, ok := ea[k]
+		switch {
+		case !ok:
+			added++
+		case !sameJSON(old, v):
+			changed++
+		}
+	}
+	for k := range ea {
+		if _, ok := eb[k]; !ok {
+			removed++
+		}
+	}
+	return added, changed, removed
+}
+
+// entries keys a collection: its map keys, or the "name" of each list item (targets).
+func entries(v any) map[string]any {
+	out := map[string]any{}
+	switch c := v.(type) {
+	case map[string]any:
+		maps.Copy(out, c)
+	case []any:
+		for i, item := range c {
+			key := strconv.Itoa(i)
+			if o, ok := item.(map[string]any); ok {
+				if n, ok := o["name"].(string); ok {
+					key = n
+				}
+			}
+			out[key] = item
+		}
+	}
+	return out
+}
+
+// sameJSON compares two decoded values by their JSON form.
+func sameJSON(a, b any) bool {
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	return string(ja) == string(jb)
 }
 
 // Apply deploys the draft under who and clears it. A failed apply keeps the draft, so it can be retried.
@@ -262,6 +424,11 @@ func (m *Manager) Apply(ctx context.Context, who string) (Entry, error) {
 	e, err := m.apply(ctx, *s, who, what)
 	if err != nil {
 		return Entry{}, err
+	}
+	if m.draft != nil {
+		if err := m.setSettingsKeys(ctx, map[string]string{draftKey: ""}); err != nil {
+			return Entry{}, fmt.Errorf("deployed, but the stored draft was not cleared: %w", err)
+		}
 	}
 	m.draft = nil
 	return e, nil
@@ -463,7 +630,43 @@ func (m *Manager) writeSettings(ctx context.Context, s settings.Settings) error 
 	if err != nil {
 		return err
 	}
-	return m.upsert(ctx, settingsMap, map[string]string{settingsKey: string(b)})
+	return m.setSettingsKeys(ctx, map[string]string{settingsKey: string(b)})
+}
+
+// setSettingsKeys sets keys of the settings ConfigMap and keeps the others; an empty value deletes the key.
+func (m *Manager) setSettingsKeys(ctx context.Context, kv map[string]string) error {
+	data, err := m.readData(ctx, settingsMap)
+	if err != nil {
+		return err
+	}
+	next := map[string]string{}
+	for k, v := range data {
+		next[k] = v
+	}
+	for k, v := range kv {
+		if v == "" {
+			delete(next, k)
+		} else {
+			next[k] = v
+		}
+	}
+	return m.upsert(ctx, settingsMap, next)
+}
+
+// storedDraft returns the draft from the settings ConfigMap, nil when there is none.
+func (m *Manager) storedDraft(ctx context.Context) (*settings.Settings, error) {
+	data, err := m.readData(ctx, settingsMap)
+	if err != nil {
+		return nil, err
+	}
+	if data[draftKey] == "" {
+		return nil, nil
+	}
+	s, err := settings.Parse([]byte(data[draftKey]))
+	if err != nil {
+		return nil, fmt.Errorf("stored draft: %w", err)
+	}
+	return &s, nil
 }
 
 func settingsYAML(s settings.Settings) ([]byte, error) {

@@ -95,7 +95,7 @@ func TestCredentialValidationAndDelete(t *testing.T) {
 
 	s := settings.Default()
 	s.CredentialSets["LAB"] = "LAB"
-	if err := m.SetDraft(s); err != nil {
+	if err := m.SetDraft(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.SetCredentials(ctx, "LAB", testUser, testPass, "test"); err != nil {
