@@ -1,0 +1,10 @@
+[Unit]
+Description=Restart the mdt containers when the manager writes its restart marker
+
+[Path]
+# The manager (monitor container) writes this file after a deploy that changed a gnmic or otel config.
+# If the stack is not in ~/mdt/gnmic, change the path: systemctl --user edit mdt-apply.path
+PathExists=%h/mdt/gnmic/state/restart
+
+[Install]
+WantedBy=default.target

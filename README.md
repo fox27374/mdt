@@ -138,35 +138,50 @@ echo 'net.ipv4.ip_unprivileged_port_start=514' | sudo tee /etc/sysctl.d/90-mdt-s
 sudo sysctl --system
 ```
 
-Start the stack from `gnmic/`. Pick the command for your variant:
+The manager (`monitor`) owns the configuration on podman: the settings, the rendered gnmic and otel configs and the
+secrets are files in `gnmic/state/`, written by the manager. No config file is edited by hand; the GUI is the way to
+configure mdt (see [ADR 0001](docs/adr/0001-management-gui.md)). The compose project is the `gnmic/` directory.
+
+**First start**, from `gnmic/` (the state directory and the two env files must exist before `up`, because compose
+reads them at start):
 
 ```bash
 cd gnmic
-
-# NetBox + bundled OTel collector
+mkdir -m 700 state
+touch state/credentials.env state/otel.env       # the manager fills them when you set a credential or the HEC token
 PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false up -d
-
-# Consul targets + bundled OTel collector
-echo GNMIC_CONFIG=mdt-consul.yaml > .env
-PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false up -d
-
-# NetBox, existing OTel collector (no otel_env needed)
-PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false -f compose.yaml -f compose.no-otel.yaml up -d consul nats gnmic-1 gnmic-2 gnmic-output node-exporter podman-exporter monitor
-
-# Consul targets, existing OTel collector
-echo GNMIC_CONFIG=mdt-consul.yaml > .env
-PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false -f compose.yaml -f compose.no-otel.yaml up -d consul nats gnmic-1 gnmic-2 gnmic-output node-exporter podman-exporter monitor
 ```
 
-Verify:
+Without the bundled OTel collector, add `-f compose.no-otel.yaml` and name the services:
+`up -d consul nats gnmic-1 gnmic-2 gnmic-output node-exporter podman-exporter monitor`.
+
+The monitor renders the configs at its first start. Until then `gnmic-1`, `gnmic-2`, `gnmic-output` and `otel-collector`
+may restart a few times (`restart: unless-stopped`); they settle once `state/` holds the configs.
+
+**Restart helper** (once per host): a deploy that changes a gnmic or otel config writes `state/restart`, and a user
+systemd path unit runs `mdt-apply`, which recreates the affected containers and removes the marker:
 
 ```bash
-podman ps                                                  # every service Up
-podman exec consul consul kv get -recurse gnmic/mdt/targets/   # one key per target, value = owning gnmic instance
-curl -s localhost:9273/metrics | head                      # gnmic-output metrics
+install -m 755 scripts/mdt-apply ~/.local/bin/mdt-apply
+mkdir -p ~/.config/systemd/user
+cp scripts/mdt-apply.path scripts/mdt-apply.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now mdt-apply.path
 ```
 
-The monitor UI is at `http://<host>:8080`.
+Run these from the repository root. The units assume the stack is in `~/mdt/gnmic`. For another directory, set
+`PathExists=<dir>/state/restart` (`systemctl --user edit mdt-apply.path`) and put `MDT_DIR=<dir>` in
+`~/.config/mdt-apply.env`. Logs: `journalctl --user -u mdt-apply.service`. A marker that stays (`state/restart`
+exists after a deploy) is retried by `mdt-apply` run by hand. The GUI shows "Restart pending" on the Deploy page while
+the marker exists, and warns after 2 minutes.
+
+**Ports** (host side, change them in `gnmic/.env` or the shell): `MDT_HTTPS_PORT` (GUI, 8443), `MDT_METRICS_PORT`
+(gnmic-output, 9273), `MDT_DIALOUT_PORT` (57000), `MDT_SYSLOG_PORT` (514). node-exporter (9100) and podman-exporter (9882)
+use the host network and keep their ports. The container names (`consul`, `gnmic-1`, `gnmic-monitor`, ...) are fixed in
+`compose.yaml`: another compose project with the same names on the same host must be stopped or renamed.
+
+The first admin password is in `gnmic/state/secrets/mdt-admin/initial-password` (mode 0600) until the admin changes it;
+the log line names it. Open `https://<host>:8443`. The certificate is self-signed until you replace it in the GUI.
 
 ### 5. Kubernetes
 
@@ -234,10 +249,10 @@ Apply their subscriptions with `scripts/dialout-apply`, see [Targets & subscript
 
 | File | Purpose |
 |------|---------|
-| [compose.yaml](gnmic/compose.yaml) | Main Compose stack: Consul, two clustered gnmic collectors, gnmic output, NATS, and the OpenTelemetry collector. |
+| [compose.yaml](gnmic/compose.yaml) | Main Compose stack: Consul, two clustered gnmic collectors, gnmic output, NATS, the OpenTelemetry collector and the manager. The configs come from `gnmic/state/` (podman). |
 | [compose.debug.yaml](gnmic/compose.debug.yaml) | Override for `compose.yaml`: publishes Consul and NATS and adds `--debug` to the gnmic commands — used for troubleshooting. |
 | [config/mdt.yaml](gnmic/config/mdt.yaml) | The core gnmic **collector** config: global auth, clustering, targets (or the NetBox `loader:`), subscriptions, processors, and the NATS output. |
-| [config/mdt-consul.yaml](gnmic/config/mdt-consul.yaml) | Generated collector config with the consul loader (no NetBox), read when `GNMIC_CONFIG=mdt-consul.yaml`. |
+| [config/mdt-consul.yaml](gnmic/config/mdt-consul.yaml) | Generated collector config with the consul loader (no NetBox), the k8s and legacy podman copy. On podman the manager renders its own in `gnmic/state/`. |
 | [config/consul-groups.yaml](gnmic/config/consul-groups.yaml) | Consul groups (service name = profile + credential set) and telemetry profiles. Source of the NetBox template and `mdt-consul.yaml`. |
 | [config/consul/targets.hcl](gnmic/config/consul/targets.hcl) | Device registrations for the consul loader: one consul service per device, mounted into the consul container. |
 | [config/netbox-targets.tmpl](gnmic/config/netbox-targets.tmpl) | Generated from `consul-groups.yaml`. Turns the NetBox device list into gnmic targets, for the NetBox target source (see [NetBox target source](#netbox-target-source-optional)). |
@@ -251,7 +266,7 @@ Apply their subscriptions with `scripts/dialout-apply`, see [Targets & subscript
 | [monitor/](gnmic/monitor/) | The gnmic-monitor web service: health status and health API for the entire stack. |
 
 > **Note:** The Compose files mount this repo's `gnmic/config/` directory straight into the
-> containers (`volumes: ./config:/app/config:z`). The `:z` suffix relabels the content
+> containers (`volumes: ./config:/app/config:z`; on podman the gnmic and otel containers read the manager's `gnmic/state/` instead). The `:z` suffix relabels the content
 > for SELinux so the rootless Podman containers can read it — harmless on non-SELinux
 > hosts.
 
@@ -325,9 +340,8 @@ NetBox is the default. Without NetBox, gnmic reads the devices from Consul servi
 
 - Devices: [config/consul/targets.hcl](gnmic/config/consul/targets.hcl), one `services` block per device (name = group, id = target name, address and port = gNMI endpoint, meta `site`).
 - Groups and profiles: [config/consul-groups.yaml](gnmic/config/consul-groups.yaml). Each group is a consul service name with its profile and credential set (`SWITCH` or `FW`, from `gnmic_env`).
-- Set `GNMIC_CONFIG=mdt-consul.yaml` in `gnmic/.env` (compose reads it for `${GNMIC_CONFIG}`) or in the shell, then `podman-compose up -d consul gnmic-1 gnmic-2`.
-  The config path is fixed when the container is created, so a restart is not enough.
-- Edit `config/consul/targets.hcl` and deploy with `scripts/gnmic-deploy`: it copies the file and runs `consul reload`. No gnmic restart.
+- On podman the manager uses this variant only: gnmic reads `state/mdt-gnmic-config/mdt-consul.yaml`, rendered from the settings (ADR 0001). No `GNMIC_CONFIG` switch any more.
+- Edit `config/consul/targets.hcl` and deploy with `scripts/gnmic-deploy` (legacy, see its header): it copies the file and runs `consul reload`. No gnmic restart. The manager registers targets in consul itself.
 - `config/mdt-consul.yaml`, `config/netbox-targets.tmpl` and the k8s copies are generated (`python3 gnmic/k8s/generate`). Kubernetes: see [gnmic/k8s/README.md](gnmic/k8s/README.md#targets-without-netbox).
 
 ### NetBox target source (optional)
@@ -485,6 +499,7 @@ The rootless podman socket that `podman-exporter` mounts must exist. Set it up o
 (see [Rootless podman socket at boot](#rootless-podman-socket-at-boot)), then:
 
 ```bash
+# first run: create state/ and the env files as in section 4 (Podman)
 PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false up -d
 # or, with verbose logging:
 PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod false -f compose.yaml -f compose.debug.yaml up
@@ -766,7 +781,7 @@ the edited view into the repo, delete it on the host, then deploy.
 | 8500 | Consul | HTTP API / UI (published only by `compose.debug.yaml`) |
 | 8600/udp | Consul | DNS (published only by `compose.debug.yaml`) |
 | 8800 | gnmic | Clustering API (internal) |
-| 8080 | monitor | Monitor web UI and `/api/status` (Kubernetes: ClusterIP Service `monitor`, use port-forward) |
+| 8443 | monitor | Manager GUI and API, HTTPS behind a login (podman: published, `MDT_HTTPS_PORT`; Kubernetes: ClusterIP Service `monitor`, use port-forward) |
 | 57400 | targets | gNMI dial-in port on switches |
 | 9339 | targets | gNMI dial-in port on Palo Alto firewalls |
 

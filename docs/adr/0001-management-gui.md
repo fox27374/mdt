@@ -22,8 +22,9 @@ The `monitor` app grows into the **mdt manager**. The read-only status view stay
   Deployment with a ServiceAccount and RBAC for ConfigMaps, Secrets and rollout restarts in its namespace.
   The manager talks to the k8s API over REST with the ServiceAccount token (no client-go).
 - **Settings**: one settings file is the source of truth; the gnmic and otel configs are rendered from it and never
-  edited by hand. k8s: ConfigMap `mdt-settings` plus `mdt-settings-history` (last 10 applies). podman: named volume
-  `mdt-manager` with `settings.yaml` and `history/`.
+  edited by hand. k8s: ConfigMap `mdt-settings` plus `mdt-settings-history` (last 10 applies). podman: the bind-mounted directory
+  `gnmic/state/` (mode 700), where each ConfigMap is a directory with one file per key (`mdt-settings/settings.yaml`,
+  `mdt-settings-history/`, `mdt-gnmic-config/`, `mdt-otel-config/`).
 - **Catalog**: the subscriptions and processors (today's `mdt.yaml`) are embedded in the manager. Each subscription
   has a catalog entry: description, profile, sample interval, the dashboards that need it and a default on/off.
   A test checks that every subscription has an entry. The otel scrape jobs are rendered from the intervals.
@@ -55,11 +56,19 @@ The `monitor` app grows into the **mdt manager**. The read-only status view stay
   them; Discard drops the draft. The last 10 applies can be rolled back; the history is the audit log. Changes to subscriptions, processors or otel restart
   the affected components.
 - **podman apply**: the manager only writes files and a restart marker; a systemd path unit on the host restarts the
-  containers. The podman socket is not mounted into the manager.
+  containers. The podman socket is not mounted into the manager. The backend is `gnmic/monitor/podman` (it implements
+  the same Cluster interface as k8s, so the apply logic is shared). Its files:
+  - `gnmic/state/<configmap>/<key>`: the rendered configs, mounted read-only into gnmic and otel.
+  - `gnmic/state/secrets/<secret>/<key>` (mode 0600) for the manager Secrets. `credentials.env` and `otel.env` are the
+    same values as `KEY=value` for compose `env_file` (later files win: `gnmic_env` then `credentials.env`).
+  - `gnmic/state/deployments/<name>.yaml`: the config-hash annotations. A hash change that had a value before writes the
+    compose services of that Deployment (gnmic: gnmic-1 and gnmic-2) to `gnmic/state/restart`, one per line.
+  - `scripts/mdt-apply` (run by `mdt-apply.service`, triggered by `mdt-apply.path`) recreates the listed services
+    and removes the marker. The Deploy API reports `restartPending` (the marker's time) until then.
 - **otel in the GUI**: HEC endpoint, token, skip-verify, indexes, syslog and dial-out on/off, `PAN_TIMEZONE`, and a
   download of `otel-addon.yaml` for an existing collector. The otel processors stay fixed.
 - **Security**: one local admin; the status view needs no login. A random first password (k8s Secret `mdt-admin`,
-  podman file), stored under key `initial-password` until the first change, changed at first login. A self-signed certificate, replaceable in the GUI or
+  podman `gnmic/state/secrets/mdt-admin/`), stored under key `initial-password` until the first change, changed at first login. A self-signed certificate, replaceable in the GUI or
   by a Secret.
 - **Access on Kubernetes**: the manager Service stays ClusterIP. To reach it from outside, an optional kustomize
   component adds a Gateway API `HTTPRoute` that attaches to an existing `Gateway` (its name and namespace are set in
@@ -82,10 +91,11 @@ Each phase is a pull request, tested and deployed to the k3s test host.
 3. Login and GUI forms: first-run wizard, targets, credentials, subscriptions, otel.
 4. Target model: (a) subscription profiles, credential sets, sites, targets, Targets page assignment, consul reconciler, test
    connection (2.9.0); (b) NetBox import into the same model (2.10.0).
-5. Apply on podman.
+5. Apply on podman (2.22.0): `MANAGER=podman`, state directory, env files, restart marker and host units.
 6. Import of the old configuration, removal of the hand-edited path, README rewrite: release 3.0.0.
 
-Phases 1 to 5 are 2.x minor releases.
+Phases 1 to 5 are 2.x minor releases. Phase 5 is the `feat/podman-manager` change; the manager GUI runs on podman
+with the same features as on k8s, the containers are restarted by the host unit.
 
 Done in 2.8.0: the Gateway API components `gateway-https` and `gateway-passthrough` (see "Access on Kubernetes").
 Not yet scheduled: none.
