@@ -35,7 +35,7 @@ var ErrNoPassword = errors.New("admin password is not set up yet")
 
 // EnsureAdmin makes sure the mdt-admin Secret has a password hash. When it is missing, it generates a random
 // password and stores the hash with must-change=true and the plain password under initial-password (read with kubectl).
-// The log line names the key; it does not contain the password. SetPassword deletes initial-password.
+// The log line names where it is; it does not contain the password. SetPassword deletes initial-password.
 func (m *Manager) EnsureAdmin(ctx context.Context) error {
 	data, err := m.readSecretData(ctx, adminSecret)
 	if err != nil {
@@ -55,7 +55,7 @@ func (m *Manager) EnsureAdmin(ctx context.Context) error {
 	if err := m.setSecretKeys(ctx, adminSecret, "", map[string][]byte{passwordKey: hash, mustChangeKey: []byte("true"), initialKey: []byte(pw)}); err != nil {
 		return err
 	}
-	log.Printf("mdt manager: first admin password created; read it with: kubectl -n <ns> get secret mdt-admin -o jsonpath='{.data.initial-password}' | base64 -d")
+	log.Printf("mdt manager: first admin password created; k8s: kubectl -n <ns> get secret mdt-admin -o jsonpath='{.data.initial-password}' | base64 -d; podman: cat <state>/secrets/mdt-admin/initial-password")
 	return nil
 }
 
@@ -196,7 +196,8 @@ func randomSecret(n int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// newCertPEM returns a self-signed ECDSA P-256 certificate (5 years) for the monitor Service, and its key.
+// newCertPEM returns a self-signed ECDSA P-256 certificate (5 years) for the monitor Service (namespace "" on podman),
+// and its key.
 func newCertPEM(namespace string) (certPEM, keyPEM []byte, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -206,7 +207,11 @@ func newCertPEM(namespace string) (certPEM, keyPEM []byte, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	svc := fmt.Sprintf("monitor.%s", namespace)
+	names := []string{"monitor", "localhost"}
+	if namespace != "" { // Kubernetes: the Service names; podman has no namespace
+		svc := fmt.Sprintf("monitor.%s", namespace)
+		names = append(names, svc, svc+".svc")
+	}
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
@@ -215,7 +220,7 @@ func newCertPEM(namespace string) (certPEM, keyPEM []byte, err error) {
 		NotAfter:     now.AddDate(5, 0, 0),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames:     []string{"monitor", svc, svc + ".svc", "localhost"},
+		DNSNames:     names,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
