@@ -886,15 +886,9 @@
 
 		.field-error { color: var(--error); font-size: 13px; margin: 4px 0; }
 
-		/* Section title with its Add button, and the Add popups (native dialogs). */
+		/* Section title with its Add button. */
 		.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 		.section-head h2 { margin: 0; }
-		.add-dialog { width: min(440px, calc(100vw - 32px)); padding: 20px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
-		.add-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
-		.add-dialog h3 { margin: 0 0 8px; font-size: 16px; }
-		.add-dialog label { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 10px 0; }
-		.add-dialog input, .add-dialog select { width: 100%; }
-		.add-dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 		.dialog-error { color: var(--error); font-size: 13px; margin: 8px 0 0; }
 
 		pre {
@@ -928,6 +922,28 @@
 			.topbar { padding: 16px 16px 0; }
 			th, td { padding: 10px 12px; font-size: 12px; }
 		}
+		/* List rows open the drawer: the status dot of a target's Test connection, the chevron at the end of the row. */
+		tbody tr[data-key]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+		td.chev { width: 1%; color: var(--muted); font-size: 18px; padding-right: 12px; }
+		.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+		.dot.ok { background: var(--ok); }
+		.dot.failed { background: var(--error); }
+
+		/* The drawer: a panel from the right over a dimmed page. */
+		.drawer-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); opacity: 0; visibility: hidden; transition: opacity 200ms, visibility 200ms; z-index: 40; }
+		.drawer-backdrop.open { opacity: 1; visibility: visible; }
+		.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); display: flex; flex-direction: column; background: var(--panel); color: var(--text); border-left: 1px solid var(--line); box-shadow: var(--shadow); transform: translateX(100%); visibility: hidden; transition: transform 200ms ease, visibility 200ms; z-index: 50; }
+		.drawer.open { transform: none; visibility: visible; }
+		@media (prefers-reduced-motion: reduce) { .drawer, .drawer-backdrop { transition: none; } }
+		.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+		.drawer-head h2 { margin: 0; font-size: 16px; }
+		.drawer-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 20px; }
+		.field { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+		.field input[type=text], .field input[type=password], .field select { width: 100%; min-width: 0; }
+		.drawer-discard { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--error-soft); }
+		.drawer-foot { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); }
+		.drawer-foot .spacer { flex: 1; }
+		button.danger { color: var(--error); border-color: var(--error); }
 	</style>
 </head>
 	<body>
@@ -1150,76 +1166,46 @@
 
 			<section data-tab="profiles">
 				<div class="section-head"><h2>Subscription profiles</h2><button type="button" id="addProfileBtn">Add</button></div>
-				<p class="muted">A profile is a named set of the subscriptions of one platform. Targets and platform defaults use them. A profile in use cannot be deleted. Hover a subscription for its technical name (the subscription label in Splunk).</p>
-				<div id="profiles"></div>
-				<dialog class="add-dialog" id="profileDialog" aria-labelledby="profileDialogTitle">
-					<form id="profileForm" novalidate>
-						<h3 id="profileDialogTitle">Add subscription profile</h3>
-						<label>Name <input type="text" id="profileName" placeholder="profile name" autocomplete="off"></label>
-						<label>Platform <select id="profilePlatform"></select></label>
-						<p class="muted">A new profile starts with the catalog's default subscriptions of its platform.</p>
-						<p class="dialog-error" hidden></p>
-						<div class="dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="primary">Add</button></div>
-					</form>
-				</dialog>
+				<p class="muted">A profile is a named set of the subscriptions of one platform. Targets and platform defaults use them. Click a row to edit it; a profile in use cannot be deleted.</p>
+				<div class="table-wrapper">
+					<table>
+						<thead><tr><th>Name</th><th>Platform</th><th>Subscriptions</th><th>Used by</th><th></th></tr></thead>
+						<tbody id="profilesBody"></tbody>
+					</table>
+				</div>
 			</section>
 
 			<section data-tab="credentials" hidden>
 				<div class="section-head"><h2>Credential sets</h2><button type="button" id="addSetBtn">Add</button></div>
-				<p class="muted">Write-only: the values are stored in the mdt-credentials Secret and are never shown again. Saving a value takes effect with the next Deploy.</p>
-				<div id="credentials"></div>
-				<dialog class="add-dialog" id="setDialog" aria-labelledby="setDialogTitle">
-					<form id="setForm" novalidate>
-						<h3 id="setDialogTitle">Add credential set</h3>
-						<label>Name <input type="text" id="setName" placeholder="set name" autocomplete="off"></label>
-						<label>Username <input type="text" id="setUser" placeholder="optional" autocomplete="off"></label>
-						<label>Password <input type="password" id="setPass" placeholder="optional" autocomplete="new-password"></label>
-						<p class="muted">The env prefix is derived from the name (upper case). It cannot be changed once the set has values. Give a username and a password together, or neither.</p>
-						<p class="dialog-error" hidden></p>
-						<div class="dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="primary">Add</button></div>
-					</form>
-				</dialog>
+				<p class="muted">Write-only: the values are stored in the mdt-credentials Secret and are never shown again. Click a row to change its values; saving a value takes effect with the next Deploy.</p>
+				<div class="table-wrapper">
+					<table>
+						<thead><tr><th>Name</th><th>Env prefix</th><th>Values</th><th>Used by</th><th></th></tr></thead>
+						<tbody id="credentialsBody"></tbody>
+					</table>
+				</div>
 			</section>
 
 			<section data-tab="sites" hidden>
 				<div class="section-head"><h2>Sites</h2><button type="button" id="addSiteBtn">Add</button></div>
 				<p class="muted">A site is the telemetry_site of its targets. A target without a site keeps the site of its hostname.</p>
-				<div id="sites"></div>
-				<dialog class="add-dialog" id="siteDialog" aria-labelledby="siteDialogTitle">
-					<form id="siteForm" novalidate>
-						<h3 id="siteDialogTitle">Add site</h3>
-						<label>Name <input type="text" id="siteName" placeholder="site name" autocomplete="off"></label>
-						<label>Description <input type="text" id="siteDescription" placeholder="description" autocomplete="off"></label>
-						<p class="dialog-error" hidden></p>
-						<div class="dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="primary">Add</button></div>
-					</form>
-				</dialog>
+				<div class="table-wrapper">
+					<table>
+						<thead><tr><th>Name</th><th>Description</th><th>Targets</th><th></th></tr></thead>
+						<tbody id="sitesBody"></tbody>
+					</table>
+				</div>
 			</section>
 
 			<section data-tab="targets" hidden>
 				<div class="section-head"><h2>Targets</h2><button type="button" id="addTargetBtn">Add</button></div>
-				<p class="muted">Devices to monitor. The port defaults to the platform's port. Test connection runs a gNMI Capabilities call with the target's credential set. Manual targets take effect with the next Deploy and are registered in consul. NetBox devices (source NetBox) are read-only here: set their profile, credential set and site in the matrix.</p>
+				<p class="muted">Devices to monitor. The port defaults to the platform's port. Click a row to edit it and to run Test connection (a gNMI Capabilities call with the target's credential set). Manual targets take effect with the next Deploy and are registered in consul. NetBox devices (source NetBox) can only change their profile, credential set and site; set them here or in the matrix.</p>
 				<div class="table-wrapper">
 					<table>
-						<thead><tr><th>Name</th><th>Address</th><th>Platform</th><th>Port</th><th>Site</th><th>Source</th><th>Test connection</th><th></th></tr></thead>
+						<thead><tr><th>Name</th><th>Address</th><th>Platform</th><th>Port</th><th>Site</th><th>Source</th><th>Status</th><th></th></tr></thead>
 						<tbody id="targetsBody"></tbody>
 					</table>
 				</div>
-				<dialog class="add-dialog" id="targetDialog" aria-labelledby="targetDialogTitle">
-					<form id="targetForm" novalidate>
-						<h3 id="targetDialogTitle">Add target</h3>
-						<label>Name <input type="text" id="targetName" placeholder="name (lower case)" autocomplete="off"></label>
-						<label>Address <input type="text" id="targetAddress" placeholder="address" autocomplete="off"></label>
-						<label>Platform <select id="targetPlatform"></select></label>
-						<label>Port <input type="text" id="targetPort" size="6"></label>
-						<label>Site <select id="targetSite"></select></label>
-						<label>Subscription profile <select id="targetProfile"></select></label>
-						<label>Credential set <select id="targetCredentials"></select></label>
-						<p class="muted">Profile and credential set start with the platform default. Change them in the matrix later.</p>
-						<p class="dialog-error" hidden></p>
-						<div class="dialog-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="primary">Add</button></div>
-					</form>
-				</dialog>
 			</section>
 
 			<section data-tab="netbox" hidden>
@@ -1292,6 +1278,24 @@
 			</main>
 			</div>
 		</div>
+
+		<div class="drawer-backdrop" id="drawerBackdrop"></div>
+		<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+			<div class="drawer-head"><h2 id="drawerTitle"></h2><button type="button" class="icon-btn" id="drawerClose" aria-label="Close" title="Close">×</button></div>
+			<form class="drawer-body" id="drawerForm" novalidate></form>
+			<p class="dialog-error" id="drawerError" hidden></p>
+			<div class="drawer-discard" id="drawerDiscard" hidden>
+				<span>Discard changes?</span>
+				<button type="button" id="drawerDiscardBtn">Discard</button>
+				<button type="button" id="drawerKeep">Keep editing</button>
+			</div>
+			<div class="drawer-foot">
+				<button type="button" class="danger" id="drawerDelete" hidden>Delete</button>
+				<span class="spacer"></span>
+				<button type="button" id="drawerCancel">Cancel</button>
+				<button type="submit" form="drawerForm" class="primary">Save</button>
+			</div>
+		</aside>
 
 		<script src="/topology.js"></script>
 		<script src="/status.js"></script>

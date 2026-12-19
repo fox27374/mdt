@@ -25,6 +25,7 @@ const state = {
 	matrixPlatform: "",
 	matrixSite: "",
 	matrixSource: "",
+	probes: {}, // target name -> the last Test connection result {ok, text, title} (the Status column)
 };
 
 const $ = (id) => document.getElementById(id);
@@ -165,7 +166,8 @@ const PAGE_INFO = {
 // or settings part of the page. A settings tab needs a login. Without manager mode there are no settings: the tab is overview.
 function route() {
 	if (edited) flushNow();
-	const [name, qs] = location.hash.slice(1).split("?");
+	const [path, qs] = location.hash.slice(1).split("?");
+	const [name, item] = path.split("/"); // #sites/lab-test: the tab and the item its drawer shows
 	let tab = [...STATUS_TABS, ...SETTINGS_TABS].includes(name) ? name : "overview";
 	if (SETTINGS_TABS.includes(tab) && state.manager !== true) tab = "overview";
 	state.tab = tab;
@@ -186,6 +188,7 @@ function route() {
 	$("settingsMenu").hidden = !(manager && loggedIn);
 	$("deployMenu").hidden = !(manager && loggedIn);
 	renderChanges();
+	syncDrawer(tab, item && decodeURIComponent(item));
 	$("loginBtn").hidden = !manager || loggedIn;
 	$("loginForm").hidden = !(manager && !loggedIn && (state.loginWanted || settings));
 	$("passwordForm").hidden = !(loggedIn && state.mustChange);
@@ -375,51 +378,14 @@ function renderAll() {
 	renderChanges();
 }
 
-// --- add popups ----------------------------------------------------------------------------------------------------
+// --- list pages: read-only lists; a row opens the drawer --------------------------------------------------------------
 
 function errorText(e) {
 	return e instanceof ApiError ? e.errors.join("; ") : String(e.message || e);
 }
 
-// addPopup wires an Add button to its popup. The button resets the popup and runs prepare (it fills the selects),
-// then shows it. Add runs submit: a throw keeps the popup open with the error; a return closes it. Cancel and Escape
-// close it without a change.
-function addPopup(buttonId, dialogId, submit, prepare = () => {}) {
-	const dialog = $(dialogId);
-	const form = dialog.querySelector("form");
-	const err = dialog.querySelector(".dialog-error");
-	const fail = (msg) => {
-		err.textContent = msg;
-		err.hidden = !msg;
-	};
-	$(buttonId).addEventListener("click", () => {
-		form.reset();
-		fail("");
-		prepare();
-		dialog.showModal();
-		form.querySelector("input, select").focus();
-	});
-	dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
-	let busy = false; // a second Enter while the add runs would add twice
-	form.addEventListener("submit", async (e) => {
-		e.preventDefault();
-		if (busy) return;
-		busy = true;
-		fail("");
-		try {
-			await submit();
-			form.reset();
-			dialog.close();
-		} catch (x) {
-			fail(errorText(x));
-		} finally {
-			busy = false;
-		}
-	});
-}
-
-// addToDraft adds to the draft and saves it now. A draft the server rejects is undone, so the popup shows why and
-// the draft is as it was.
+// addToDraft adds to the draft and saves it now. A draft the server rejects is undone, so the drawer shows why and the
+// draft is as it was.
 async function addToDraft(add) {
 	const before = JSON.stringify(state.draft);
 	add();
@@ -436,50 +402,36 @@ async function addToDraft(add) {
 	}
 }
 
+// listRow is a row of a list page: a click, or Enter or Space on the focused row, opens the item's drawer.
+function listRow(tab, key, cells) {
+	const open = () => openItem(tab, key);
+	return h("tr", { tabindex: 0, "data-key": key, onclick: open, onkeydown: (e) => {
+		if (e.key === "Enter" || e.key === " ") {
+			e.preventDefault();
+			open();
+		}
+	} }, cells.map((c) => h("td", {}, c)), h("td", { class: "chev", "aria-hidden": "true", text: "›" }));
+}
+
+function emptyRow(cols, text) {
+	return h("tr", {}, h("td", { colspan: cols, class: "muted", text }));
+}
+
 // --- subscription profiles -----------------------------------------------------------------------------------------
 
+// defaultSubscriptions: a new profile of a platform starts with the catalog's default subscriptions of it.
+const defaultSubscriptions = (platform) => (platformOf(platform) || { subscriptions: [] }).subscriptions.filter((sn) => subInfo(sn).default);
+
 function renderProfiles() {
-	const root = $("profiles");
-	const subs = Object.fromEntries(state.catalog.subscriptions.map((s) => [s.name, s]));
 	const names = Object.keys(profiles()).sort();
-	root.replaceChildren(...names.map((n) => profileCard(n, profiles()[n], subs)));
-	if (!names.length) root.append(h("p", { class: "muted", text: "No subscription profile yet." }));
+	$("profilesBody").replaceChildren(...names.map((n) => listRow("profiles", n,
+		[n, profiles()[n].platform, profiles()[n].subscriptions.length, profileUsers(n).length])));
+	if (!names.length) $("profilesBody").append(emptyRow(5, "No subscription profile yet."));
 }
 
-// profileCard is one profile: name, platform, the subscriptions of the platform as checkboxes, and delete.
-function profileCard(name, p, subs) {
-	const cp = platformOf(p.platform);
-	const nameIn = h("input", { type: "text", value: name, "aria-label": "name of the profile" });
-	nameIn.addEventListener("change", run(revertOnError(nameIn, name, () => renameProfile(name, nameIn.value.trim()))));
-	const boxes = cp ? cp.subscriptions.map((sn) => {
-		const s = subs[sn] || {};
-		const box = h("input", { type: "checkbox", checked: p.subscriptions.includes(sn) });
-		box.addEventListener("change", () => {
-			p.subscriptions = cp.subscriptions.filter((n) => (n === sn ? box.checked : p.subscriptions.includes(n)));
-		});
-		// The technical name stays as a tooltip: it is the subscription label in Splunk and the gnmic config.
-		return h("label", { class: "sub", title: sn }, box, " " + (s.title || sn),
-			h("span", { class: "desc", text: `${s.description || ""} · every ${s.interval || "?"}` }));
-	}) : [];
-	const del = h("button", { type: "button", text: "Delete profile", onclick: run(async () => {
-		const users = profileUsers(name);
-		if (users.length) throw new ApiError(409, [`subscription-profiles.${name}: used by ${users.join(", ")}: give them another profile first`]);
-		delete profiles()[name];
-		renderAll();
-		setStatus(`profile ${name} deleted in the draft`);
-	}) });
-	return h("div", { class: "card", "data-field": "subscription-profiles." + name },
-		h("div", { class: "row" }, h("span", { text: "Name " }), nameIn,
-			h("span", { text: "Platform " }), select("platform of " + name, platformNames().map((x) => [x, x]), p.platform, (v) => {
-				p.platform = v;
-				p.subscriptions = (platformOf(v) || { subscriptions: [] }).subscriptions.filter((n) => p.subscriptions.includes(n));
-				renderAll();
-			}),
-			h("span", { class: "muted", text: `${profilesFor(p.platform).length} profiles on ${p.platform}` }), del),
-		h("div", { "data-field": `subscription-profiles.${name}.subscriptions` }, boxes));
-}
-
-async function renameProfile(oldName, newName) {
+// renameProfile renames a profile in the draft and follows it in the targets, the NetBox assignments and the platform
+// defaults.
+function renameProfile(oldName, newName) {
 	const ps = profiles();
 	if (newName === oldName) return;
 	const err = renameError(`subscription-profiles.${oldName}`, newName, profileNameRe, "use lower-case letters, digits, _ or -", newName in ps);
@@ -495,18 +447,68 @@ async function renameProfile(oldName, newName) {
 	for (const d of Object.values(state.draft["platform-defaults"])) {
 		if (d.profile === oldName) d.profile = newName;
 	}
-	renderAll();
 }
 
-addPopup("addProfileBtn", "profileDialog", () => {
-	const name = $("profileName").value.trim();
-	const platform = $("profilePlatform").value;
-	if (!profileNameRe.test(name) || name in profiles()) {
-		throw new ApiError(400, [`subscription-profiles.${name || "new"}: name must be lower case letters, digits, _ or -, and free`]);
+function profileDrawer(name) {
+	let orig = name === "new" ? "" : name;
+	const p = orig ? profiles()[orig] : null;
+	if (orig && !p) return null;
+	const first = platformNames()[0] || "";
+	const value = p ? { name: orig, platform: p.platform, subscriptions: [...p.subscriptions] }
+		: { name: "", platform: first, subscriptions: defaultSubscriptions(first) };
+	const spec = {
+		title: p ? "Edit profile" : "Add subscription profile",
+		value,
+		render() {
+			const cp = platformOf(value.platform);
+			const subs = Object.fromEntries(state.catalog.subscriptions.map((s) => [s.name, s]));
+			const boxes = cp ? cp.subscriptions.map((sn) => {
+				const s = subs[sn] || {};
+				const box = h("input", { type: "checkbox", checked: value.subscriptions.includes(sn) });
+				box.addEventListener("change", () => {
+					value.subscriptions = cp.subscriptions.filter((n) => (n === sn ? box.checked : value.subscriptions.includes(n)));
+				});
+				// The technical name stays as a tooltip: it is the subscription label in Splunk and the gnmic config.
+				return h("label", { class: "sub", title: sn }, box, " " + (s.title || sn),
+					h("span", { class: "desc", text: `${s.description || ""} · every ${s.interval || "?"}` }));
+			}) : [];
+			return [
+				field("Name", textInput(value, "name", { placeholder: "profile name", "aria-label": "profile name" })),
+				field("Platform", p ? h("input", { type: "text", readOnly: true, value: value.platform, "aria-label": "platform" })
+					: select("platform", platformNames().map((x) => [x, x]), value.platform, (v) => {
+						value.platform = v;
+						value.subscriptions = defaultSubscriptions(v);
+						renderDrawerForm();
+					})),
+				h("div", { class: "field" }, h("span", { text: "Subscriptions" }), boxes),
+			];
+		},
+		async save() {
+			const name = value.name.trim();
+			if (!orig) {
+				if (!profileNameRe.test(name) || name in profiles()) {
+					throw new ApiError(400, [`subscription-profiles.${name || "new"}: name must be lower case letters, digits, _ or -, and free`]);
+				}
+				await addToDraft(() => { profiles()[name] = { platform: value.platform, subscriptions: [...value.subscriptions] }; });
+				return `profile ${name} added in the draft`;
+			}
+			await addToDraft(() => {
+				renameProfile(orig, name);
+				profiles()[name].subscriptions = [...value.subscriptions];
+			});
+			return `profile ${name} saved in the draft`;
+		},
+	};
+	if (orig) {
+		spec.remove = async () => {
+			const users = profileUsers(orig);
+			if (users.length) throw new ApiError(409, [`subscription-profiles.${orig}: used by ${users.join(", ")}: give them another profile first`]);
+			await addToDraft(() => { delete profiles()[orig]; });
+			return `profile ${orig} deleted in the draft`;
+		};
 	}
-	const subscriptions = platformOf(platform).subscriptions.filter((sn) => subInfo(sn).default);
-	return addToDraft(() => { state.draft["subscription-profiles"][name] = { platform, subscriptions }; });
-}, () => $("profilePlatform").replaceChildren(...platformNames().map((p) => h("option", { value: p, text: p }))));
+	return spec;
+}
 
 // --- credentials ---------------------------------------------------------------------------------------------------
 
@@ -522,6 +524,7 @@ function derivePrefix(name) {
 	return unique;
 }
 
+// renameSet renames a set in the draft and follows it in the targets, the NetBox assignments and the platform defaults.
 function renameSet(oldName, newName) {
 	const cs = state.draft["credential-sets"];
 	if (newName === oldName) return;
@@ -540,52 +543,17 @@ function renameSet(oldName, newName) {
 	}
 	const entry = state.creds.find((c) => c.name === oldName);
 	if (entry) entry.name = newName;
-	renderAll();
-}
-
-// credentialCard is one set: name, prefix, status, the write-only username and password, and delete.
-function credentialCard(name) {
-	const prefix = state.draft["credential-sets"][name];
-	const entry = state.creds.find((c) => c.name === name);
-	const user = h("input", { type: "text", placeholder: "username", autocomplete: "off", "aria-label": "username of " + name });
-	const pass = h("input", { type: "password", placeholder: "password", autocomplete: "new-password", "aria-label": "password of " + name });
-	const nameIn = h("input", { type: "text", value: name, "aria-label": "name of the set" });
-	nameIn.addEventListener("change", run(revertOnError(nameIn, name, () => renameSet(name, nameIn.value.trim()))));
-	const save = h("button", { type: "button", text: "Save values", onclick: run(async () => {
-		await putDraft();
-		await saveValues(name, user.value, pass.value);
-		user.value = "";
-		pass.value = "";
-		renderCredentials();
-	}) });
-	const del = h("button", { type: "button", text: "Delete set", onclick: run(async () => {
-		const users = setUsers(name);
-		if (users.length) throw new ApiError(409, [`credential-sets.${name}: used by ${users.join(", ")}: give them another set first`]);
-		// The server must not reference the set when its values go: save the draft, delete the values (404 when
-		// there are none), then save the draft without the set.
-		await putDraft();
-		try {
-			await api("DELETE", "/api/v1/credentials/" + encodeURIComponent(name));
-		} catch (e) {
-			if (!(e instanceof ApiError && e.status === 404)) throw e;
-		}
-		delete state.draft["credential-sets"][name];
-		await putDraft();
-		await refreshStatus();
-		renderAll();
-		setStatus(`set ${name} removed; the values go with the next Deploy`);
-	}) });
-	return h("div", { class: "card", "data-field": "credential-sets." + name },
-		h("div", { class: "row" }, h("span", { text: "Name " }), nameIn, h("span", { class: "muted", text: "prefix " + prefix }),
-			h("span", { text: entry && entry.set ? "set" : "not set", class: entry && entry.set ? "status" : "muted" })),
-		h("div", { class: "row" }, user, pass, save, del));
 }
 
 function renderCredentials() {
-	const root = $("credentials");
 	const names = sets();
-	root.replaceChildren(...names.map(credentialCard));
-	if (!names.length) root.append(h("p", { class: "muted", text: "No credential set yet." }));
+	$("credentialsBody").replaceChildren(...names.map((n) => {
+		const entry = state.creds.find((c) => c.name === n);
+		const set = !!(entry && entry.set);
+		return listRow("credentials", n, [n, state.draft["credential-sets"][n],
+			h("span", { class: set ? "status" : "muted", text: set ? "set" : "not set" }), setUsers(n).length]);
+	}));
+	if (!names.length) $("credentialsBody").append(emptyRow(5, "No credential set yet."));
 }
 
 // saveValues writes the write-only values of a set. The draft must be saved first: the server keeps values only for
@@ -596,73 +564,143 @@ async function saveValues(name, username, password) {
 	await refreshStatus();
 }
 
-addPopup("addSetBtn", "setDialog", async () => {
-	const name = $("setName").value.trim();
-	const user = $("setUser").value;
-	const pass = $("setPass").value;
-	if (!setNameRe.test(name) || name in state.draft["credential-sets"]) {
-		throw new ApiError(400, [`credential-sets.${name || "new"}: name must start with a letter, then letters, digits, _ or -, and be free`]);
+// credentialValues is the write-only value form of one set: the first-run wizard shows it for each platform default.
+function credentialValues(name) {
+	const user = h("input", { type: "text", placeholder: "username", autocomplete: "off", "aria-label": "username of " + name });
+	const pass = h("input", { type: "password", placeholder: "password", autocomplete: "new-password", "aria-label": "password of " + name });
+	const save = h("button", { type: "button", text: "Save values", onclick: run(async () => {
+		await putDraft();
+		await saveValues(name, user.value, pass.value);
+		user.value = "";
+		pass.value = "";
+		renderWizard();
+	}) });
+	const entry = state.creds.find((c) => c.name === name);
+	const set = !!(entry && entry.set);
+	return h("div", { class: "card" },
+		h("div", { class: "row" }, h("span", { text: name + " " }), h("span", { text: set ? "set" : "not set", class: set ? "status" : "muted" })),
+		h("div", { class: "row" }, user, pass, save));
+}
+
+function credentialDrawer(name) {
+	let orig = name === "new" ? "" : name;
+	if (orig && !(orig in state.draft["credential-sets"])) return null;
+	const value = { name: orig, user: "", pass: "" };
+	const spec = {
+		title: orig ? "Edit credential set" : "Add credential set",
+		value,
+		render() {
+			const entry = state.creds.find((c) => c.name === orig);
+			const set = !!(entry && entry.set);
+			return [
+				orig ? field("Values", h("span", { class: set ? "status" : "muted", text: set ? "set" : "not set" })) : null,
+				field("Name", textInput(value, "name", { placeholder: "set name", "aria-label": "set name" })),
+				orig ? field("Env prefix", h("input", { type: "text", readOnly: true, value: state.draft["credential-sets"][orig], "aria-label": "env prefix" })) : null,
+				field("Username", textInput(value, "user", { placeholder: orig ? "unchanged" : "optional", "aria-label": "username" })),
+				field("Password", textInput(value, "pass", { type: "password", autocomplete: "new-password", placeholder: orig ? "unchanged" : "optional", "aria-label": "password" })),
+				h("p", { class: "muted", text: orig
+					? "Write-only: the values are never shown again. Leave the password empty to keep them. A username and a password go together."
+					: "The env prefix is derived from the name (upper case) and cannot change once the set has values. Give a username and a password together, or neither." }),
+			];
+		},
+		async save() {
+			const name = value.name.trim();
+			const { user, pass } = value;
+			if ((user === "") !== (pass === "")) {
+				throw new ApiError(400, [`credential-sets.${name || "new"}: give a username and a password together, or neither`]);
+			}
+			if (!orig) {
+				if (!setNameRe.test(name) || name in state.draft["credential-sets"]) {
+					throw new ApiError(400, [`credential-sets.${name || "new"}: name must start with a letter, then letters, digits, _ or -, and be free`]);
+				}
+				await addToDraft(() => { state.draft["credential-sets"][name] = derivePrefix(name); });
+				orig = name;
+			} else if (name !== orig) {
+				await addToDraft(() => renameSet(orig, name));
+				orig = name;
+			} else {
+				await putDraft();
+			}
+			if (user === "") return `credential set ${name} saved in the draft`;
+			try {
+				await saveValues(name, user, pass);
+			} catch (e) {
+				throw new Error(`${name} is saved, but its values are not: ${errorText(e)}`);
+			}
+			return `values saved for ${name}; they take effect with the next Deploy`;
+		},
+	};
+	if (orig) {
+		spec.remove = async () => {
+			const users = setUsers(orig);
+			if (users.length) throw new ApiError(409, [`credential-sets.${orig}: used by ${users.join(", ")}: give them another set first`]);
+			// The server must not reference the set when its values go: save the draft, delete the values (404 when
+			// there are none), then save the draft without the set.
+			await putDraft();
+			try {
+				await api("DELETE", "/api/v1/credentials/" + encodeURIComponent(orig));
+			} catch (e) {
+				if (!(e instanceof ApiError && e.status === 404)) throw e;
+			}
+			await addToDraft(() => { delete state.draft["credential-sets"][orig]; });
+			await refreshStatus();
+			return `set ${orig} removed; the values go with the next Deploy`;
+		};
 	}
-	if ((user === "") !== (pass === "")) {
-		throw new ApiError(400, [`credential-sets.${name}: give a username and a password together, or neither`]);
-	}
-	await addToDraft(() => { state.draft["credential-sets"][name] = derivePrefix(name); });
-	if (user === "") return;
-	try {
-		await saveValues(name, user, pass);
-	} catch (e) {
-		renderAll();
-		throw new Error(`${name} is added, but its values are not saved: ${errorText(e)}`);
-	}
-	renderAll();
-});
+	return spec;
+}
 
 // --- sites ---------------------------------------------------------------------------------------------------------
 
 function renderSites() {
-	const root = $("sites");
 	const names = Object.keys(sitesOf()).sort();
-	root.replaceChildren(...names.map((n) => siteCard(n, sitesOf()[n])));
-	if (!names.length) root.append(h("p", { class: "muted", text: "No site yet." }));
+	const targets = allTargets();
+	$("sitesBody").replaceChildren(...names.map((n) => listRow("sites", n,
+		[n, sitesOf()[n].description || "", targets.filter((e) => e.t.site === n).length])));
+	if (!names.length) $("sitesBody").append(emptyRow(4, "No site yet."));
 }
 
-function siteCard(name, site) {
-	const nameIn = h("input", { type: "text", value: name, "aria-label": "name of the site" });
-	nameIn.addEventListener("change", run(revertOnError(nameIn, name, async () => {
-		const to = nameIn.value.trim();
-		if (to === name) return;
-		const err = renameError(`sites.${name}`, to, siteNameRe, "start with a lower-case letter or digit, then lower-case letters, digits or -", to in sitesOf());
-		if (err) throw new ApiError(400, [err]);
-		sitesOf()[to] = site;
-		delete sitesOf()[name];
-		for (const t of state.draft.targets) {
-			if (t.site === name) t.site = to;
-		}
-		for (const a of Object.values(assignments())) {
-			if (a.site === name) a.site = to;
-		}
-		renderAll();
-	})));
-	const desc = h("input", { type: "text", value: site.description || "", placeholder: "description", "aria-label": "description of " + name });
-	desc.addEventListener("input", () => { site.description = desc.value; });
-	const del = h("button", { type: "button", text: "Delete site", onclick: run(async () => {
-		const users = siteUsers(name);
-		if (users.length) throw new ApiError(409, [`sites.${name}: used by ${users.join(", ")}: give them another site first`]);
-		delete sitesOf()[name];
-		renderAll();
-	}) });
-	return h("div", { class: "card", "data-field": "sites." + name },
-		h("div", { class: "row" }, h("span", { text: "Name " }), nameIn, h("span", { text: "Description " }), desc, del));
-}
-
-addPopup("addSiteBtn", "siteDialog", () => {
-	const name = $("siteName").value.trim();
-	const description = $("siteDescription").value.trim();
-	if (!siteNameRe.test(name) || name in sitesOf()) {
-		throw new ApiError(400, [`sites.${name || "new"}: name must be lower case letters, digits and dashes, and free`]);
+function siteDrawer(name) {
+	let orig = name === "new" ? "" : name;
+	if (orig && !(orig in sitesOf())) return null;
+	const value = { name: orig, description: orig ? sitesOf()[orig].description || "" : "" };
+	const spec = {
+		title: orig ? "Edit site" : "Add site",
+		value,
+		render: () => [
+			field("Name", textInput(value, "name", { placeholder: "site name", "aria-label": "site name" })),
+			field("Description", textInput(value, "description", { placeholder: "description", "aria-label": "description" })),
+		],
+		async save() {
+			const name = value.name.trim();
+			const description = value.description.trim();
+			const err = renameError(`sites.${orig || "new"}`, name, siteNameRe, "start with a lower-case letter or digit, then lower-case letters, digits or -", name !== orig && name in sitesOf());
+			if (err) throw new ApiError(400, [err]);
+			await addToDraft(() => {
+				if (orig && name !== orig) {
+					for (const t of state.draft.targets) {
+						if (t.site === orig) t.site = name;
+					}
+					for (const a of Object.values(assignments())) {
+						if (a.site === orig) a.site = name;
+					}
+					delete sitesOf()[orig];
+				}
+				sitesOf()[name] = { description };
+			});
+			return `site ${name} saved in the draft`;
+		},
+	};
+	if (orig) {
+		spec.remove = async () => {
+			const users = siteUsers(orig);
+			if (users.length) throw new ApiError(409, [`sites.${orig}: used by ${users.join(", ")}: give them another site first`]);
+			await addToDraft(() => { delete sitesOf()[orig]; });
+			return `site ${orig} deleted in the draft`;
+		};
 	}
-	return addToDraft(() => { state.draft.sites[name] = { description }; });
-});
+	return spec;
+}
 
 // --- targets -------------------------------------------------------------------------------------------------------
 
@@ -675,13 +713,6 @@ function allTargets() {
 	return [...manual, ...netbox];
 }
 
-function renderTargets() {
-	const body = $("targetsBody");
-	const rows = allTargets();
-	body.replaceChildren(...rows.map((e, i) => (e.source === "manual" ? targetRow(e.t, i) : netboxTargetRow(e.t))));
-	if (!rows.length) body.append(h("tr", {}, h("td", { colspan: 8, class: "muted", text: "No target yet." })));
-}
-
 // probeText is the short text of a failed probe; the raw error goes into the tooltip.
 function probeText(r, t) {
 	if (r.code === "DeadlineExceeded" || r.code === "Unavailable") return `no answer from ${t.address}:${t.port} within 10 s`;
@@ -689,119 +720,287 @@ function probeText(r, t) {
 	return r.error;
 }
 
-// probeCell is the Test connection button of a target and the line its result is written to.
-function probeCell(t) {
-	const result = h("span", { class: "muted" });
-	const test = h("button", { type: "button", text: "Test connection", onclick: run(async () => {
-		result.className = "muted";
-		result.textContent = "testing…";
-		result.title = "";
-		const r = await api("POST", "/api/v1/targets/test", { address: t.address, port: t.port, platform: t.platform, credentials: t.credentials });
-		result.className = r.ok ? "test-result ok" : "test-result fail";
-		result.textContent = r.ok ? `ok: gNMI ${r.gnmiVersion || "?"}, ${r.models} models` : `failed: ${probeText(r, t)}`;
-		result.title = r.ok ? "" : r.error;
-	}) });
-	return h("div", { class: "row" }, test, result);
-}
-
-// targetRow is one manual target. Changing the platform moves the port and the profile with it when they were the old
-// platform's defaults.
-function targetRow(t, i) {
-	const nameIn = h("input", { type: "text", value: t.name, "aria-label": "name of target " + (i + 1) });
-	nameIn.addEventListener("change", run(revertOnError(nameIn, t.name, async () => {
-		const to = nameIn.value.trim();
-		if (!hostNameRe.test(to) || state.draft.targets.some((x, j) => j !== i && x.name === to)) {
-			throw new ApiError(400, [`targets[${i}].name: ${to || "name is required"} must be a free lower case host name`]);
-		}
-		state.selected.delete(t.name);
-		t.name = to;
-		renderAll();
-	})));
-	const addr = h("input", { type: "text", value: t.address, "aria-label": "address of " + t.name });
-	addr.addEventListener("input", () => { t.address = addr.value.trim(); });
-	const port = h("input", { type: "text", value: t.port, "aria-label": "port of " + t.name, size: 6 });
-	port.addEventListener("input", () => { t.port = parseInt(port.value, 10) || 0; });
-	const remove = h("button", { type: "button", text: "Remove", onclick: () => {
-		state.selected.delete(t.name);
-		state.draft.targets.splice(i, 1);
-		renderAll();
-	} });
-	return h("tr", { "data-field": "targets" },
-		h("td", {}, nameIn),
-		h("td", {}, addr),
-		h("td", {}, select("platform of " + t.name, platformNames().map((p) => [p, p]), t.platform, (v) => {
-			const old = platformOf(t.platform);
-			const cp = platformOf(v);
-			if (old && cp && t.port === old.port) t.port = cp.port;
-			t.platform = v;
-			if (!profilesFor(v).includes(t.profile)) {
-				const d = state.draft["platform-defaults"][v];
-				t.profile = d ? d.profile : "";
-			}
-			renderAll();
-		})),
-		h("td", {}, port),
-		h("td", { text: t.site || "(hostname)" }),
-		h("td", { text: "manual" }),
-		h("td", {}, probeCell(t)),
-		h("td", {}, remove));
-}
-
-// netboxTargetRow is a device from NetBox: read-only here (its profile, credential set and site are set in the matrix).
-function netboxTargetRow(t) {
-	return h("tr", { "data-field": "netbox" },
-		h("td", { text: t.name }),
-		h("td", { text: t.address }),
-		h("td", { text: t.platform }),
-		h("td", { text: t.port }),
-		h("td", { text: t.site || "(hostname)" }),
-		h("td", { text: "NetBox" }),
-		h("td", {}, probeCell(t)),
-		h("td", {}));
-}
-
-// The target popup: the port, profile and credential set follow the platform's defaults until the user types a port.
-let targetPortTyped = false;
-$("targetPort").addEventListener("input", () => { targetPortTyped = true; });
-$("targetPlatform").addEventListener("change", () => fillTargetDefaults());
-
-function prepareTargetPopup() {
-	targetPortTyped = false;
-	$("targetPlatform").replaceChildren(...platformNames().map((p) => h("option", { value: p, text: p })));
-	$("targetSite").replaceChildren(h("option", { value: "", text: "(hostname)" }),
-		...Object.keys(sitesOf()).sort().map((s) => h("option", { value: s, text: s })));
-	$("targetCredentials").replaceChildren(...sets().map((s) => h("option", { value: s, text: s })));
-	fillTargetDefaults();
-}
-
-function fillTargetDefaults() {
-	const platform = $("targetPlatform").value;
-	const cp = platformOf(platform);
-	const d = state.draft["platform-defaults"][platform] || {};
-	if (cp && !targetPortTyped) $("targetPort").value = cp.port;
-	$("targetProfile").replaceChildren(...profilesFor(platform).map((n) => h("option", { value: n, text: n })));
-	$("targetProfile").value = d.profile || "";
-	$("targetCredentials").value = d.credentials || "";
-}
-
-addPopup("addTargetBtn", "targetDialog", () => {
-	const name = $("targetName").value.trim();
-	const address = $("targetAddress").value.trim();
-	const platform = $("targetPlatform").value;
-	const profile = $("targetProfile").value;
-	const credentials = $("targetCredentials").value;
-	if (!hostNameRe.test(name) || state.draft.targets.some((t) => t.name === name)) {
-		throw new ApiError(400, [`targets[new].name: ${name || "name is required"} must be a free lower case host name`]);
+// testTarget runs Test connection for a target as the drawer has it; the target is not saved.
+async function testTarget(t) {
+	try {
+		const r = await api("POST", "/api/v1/targets/test", { address: t.address, port: parseInt(t.port, 10) || 0, platform: t.platform, credentials: t.credentials });
+		return r.ok
+			? { ok: true, text: `ok: gNMI ${r.gnmiVersion || "?"}, ${r.models} models` }
+			: { ok: false, text: `failed: ${probeText(r, t)}`, title: r.error };
+	} catch (e) {
+		return { ok: false, text: `failed: ${errorText(e)}` };
 	}
-	if (!address) throw new ApiError(400, ["targets[new].address: required"]);
-	if (!profile) throw new ApiError(400, [`targets[new].profile: required; no subscription profile of ${platform}`]);
-	if (!credentials) throw new ApiError(400, ["targets[new].credentials: required"]);
-	const port = parseInt($("targetPort").value, 10) || 0;
-	const site = $("targetSite").value;
-	return addToDraft(() => {
-		state.draft.targets.push({ name, address, port, platform, profile, credentials, site });
-	});
-}, prepareTargetPopup);
+}
+
+// testControl is the Test connection button of a target and the line with its last result. The result is also the
+// target's Status in the list.
+function testControl(spec, value, orig) {
+	const line = h("span", {});
+	const show = (p) => {
+		line.className = p ? `test-result ${p.ok ? "ok" : "fail"}` : "muted";
+		line.textContent = p ? p.text : "not tested";
+		line.title = (p && p.title) || "";
+	};
+	show(spec.test);
+	const button = h("button", { type: "button", text: "Test connection", onclick: async () => {
+		button.disabled = true;
+		show(null);
+		line.textContent = "testing…";
+		const p = await testTarget(value);
+		spec.test = p;
+		if (orig) state.probes[orig] = p;
+		show(p);
+		button.disabled = false;
+		renderTargets();
+	} });
+	return h("div", { class: "row" }, button, line);
+}
+
+function renderTargets() {
+	const rows = allTargets();
+	$("targetsBody").replaceChildren(...rows.map(({ source, t }) => {
+		const p = state.probes[t.name];
+		const s = !p ? "untested" : p.ok ? "ok" : "failed";
+		return listRow("targets", t.name, [t.name, t.address, t.platform, t.port, t.site || "(hostname)", source,
+			h("span", { title: (p && p.title) || null }, h("span", { class: "dot " + s }), s)]);
+	}));
+	if (!rows.length) $("targetsBody").append(emptyRow(8, "No target yet."));
+}
+
+// targetDrawer edits a manual target or the assignment of a NetBox device (its name, address and platform come from
+// NetBox). A new target starts with its platform's port, profile and credential set.
+function targetDrawer(name) {
+	const item = name === "new" ? null : allTargets().find((e) => e.t.name === name);
+	if (name !== "new" && !item) return null;
+	const add = !item;
+	const manual = add || item.source === "manual";
+	const orig = add ? "" : name;
+	const first = platformNames()[0] || "";
+	const d0 = state.draft["platform-defaults"][first] || {};
+	const cp0 = platformOf(first);
+	const value = add
+		? { name: "", address: "", platform: first, port: cp0 ? String(cp0.port) : "", profile: d0.profile || "", credentials: d0.credentials || "", site: "" }
+		: { ...item.t };
+	// The port follows the platform until the user types one; an edited target moves its port only when it has the old
+	// platform's default.
+	let portTyped = !add;
+	const changePlatform = (v) => {
+		const old = platformOf(value.platform);
+		const cp = platformOf(v);
+		const d = state.draft["platform-defaults"][v] || {};
+		if (cp && (!portTyped || (old && String(value.port) === String(old.port)))) value.port = String(cp.port);
+		value.platform = v;
+		if (add) value.credentials = d.credentials || "";
+		if (add || !profilesFor(v).includes(value.profile)) value.profile = d.profile || "";
+		renderDrawerForm();
+	};
+	const spec = {
+		title: add ? "Add target" : "Edit target",
+		value,
+		test: orig ? state.probes[orig] : undefined,
+		render() {
+			const siteOpts = [["", "(hostname)"], ...Object.keys(sitesOf()).sort().map((s) => [s, s])];
+			const profOpts = [["", "(none)"], ...profilesFor(value.platform).map((p) => [p, p])];
+			const credOpts = [["", "(none)"], ...sets().map((s) => [s, s])];
+			const portInput = textInput(value, "port", { size: 6, readOnly: !manual, "aria-label": "port" });
+			portInput.addEventListener("input", () => { portTyped = true; });
+			return [
+				field("Name", textInput(value, "name", { readOnly: !manual, placeholder: "name (lower case)", "aria-label": "name" })),
+				field("Address", textInput(value, "address", { readOnly: !manual, placeholder: "address", "aria-label": "address" })),
+				field("Platform", manual ? select("platform", platformNames().map((p) => [p, p]), value.platform, changePlatform)
+					: h("input", { type: "text", readOnly: true, value: value.platform, "aria-label": "platform" })),
+				field("Port", portInput),
+				field("Subscription profile", select("subscription profile", profOpts, value.profile, (v) => { value.profile = v; })),
+				field("Credential set", select("credential set", credOpts, value.credentials, (v) => { value.credentials = v; })),
+				field("Site", select("site", siteOpts, value.site || "", (v) => { value.site = v; })),
+				h("div", { class: "field" }, h("span", { text: "Connection" }), testControl(spec, value, orig)),
+				manual ? null : h("p", { class: "muted", text: "Imported from NetBox: the profile, credential set and site are saved as its assignment. The rest comes from NetBox." }),
+			];
+		},
+		async save() {
+			if (!manual) {
+				await addToDraft(() => assignNetBox({ name: orig, profile: value.profile, credentials: value.credentials, site: value.site }));
+				return `NetBox device ${orig}: assignment saved in the draft`;
+			}
+			const name = value.name.trim();
+			const address = value.address.trim();
+			const label = orig || "new";
+			if (!hostNameRe.test(name) || state.draft.targets.some((x) => x.name === name && x.name !== orig)) {
+				throw new ApiError(400, [`targets[${label}].name: ${name || "name is required"} must be a free lower case host name`]);
+			}
+			if (!address) throw new ApiError(400, [`targets[${label}].address: required`]);
+			if (!value.profile) throw new ApiError(400, [`targets[${label}].profile: required; no subscription profile of ${value.platform}`]);
+			if (!value.credentials) throw new ApiError(400, [`targets[${label}].credentials: required`]);
+			const port = parseInt(value.port, 10) || 0;
+			await addToDraft(() => {
+				const t = { name, address, port, platform: value.platform, profile: value.profile, credentials: value.credentials, site: value.site };
+				if (add) {
+					state.draft.targets.push(t);
+					return;
+				}
+				Object.assign(state.draft.targets.find((x) => x.name === orig), t);
+				if (name !== orig) state.selected.delete(orig);
+			});
+			return `target ${name} saved in the draft`;
+		},
+	};
+	if (manual && !add) {
+		spec.remove = async () => {
+			await addToDraft(() => {
+				const i = state.draft.targets.findIndex((x) => x.name === orig);
+				if (i >= 0) state.draft.targets.splice(i, 1);
+				state.selected.delete(orig);
+			});
+			return `target ${orig} removed in the draft`;
+		};
+	}
+	return spec;
+}
+
+// --- drawer: the edit panel of a list page -------------------------------------------------------------------------
+
+// A list page opens its drawer for an item: "new" adds one, a name edits it. The drawer edits a copy (spec.value); save
+// writes the copy into the draft through addToDraft, so the server checks it before the page keeps it. Delete removes
+// the item. The drawer is outside #settingsView, so onEdit never saves a half-edited copy.
+const EDITORS = { profiles: profileDrawer, credentials: credentialDrawer, sites: siteDrawer, targets: targetDrawer };
+const ADD_BUTTONS = { profiles: "addProfileBtn", credentials: "addSetBtn", sites: "addSiteBtn", targets: "addTargetBtn" };
+let drawer = null; // {tab, item, spec, initial}: the open drawer; initial is the copy as it opened (JSON)
+let drawerBusy = false;
+
+// textInput binds a text (or password) input to obj[key].
+function textInput(obj, key, props = {}) {
+	const input = h("input", { type: "text", autocomplete: "off", value: obj[key] || "", ...props });
+	input.addEventListener("input", () => { obj[key] = input.value; });
+	return input;
+}
+
+// field is a labelled row of the drawer form.
+function field(label, control) {
+	return h("label", { class: "field" }, h("span", { text: label }), control);
+}
+
+// renderDrawerForm builds the fields of the open drawer from its copy.
+function renderDrawerForm() {
+	$("drawerForm").replaceChildren(...drawer.spec.render().filter(Boolean));
+}
+
+function setDrawerError(msg) {
+	$("drawerError").textContent = msg;
+	$("drawerError").hidden = !msg;
+}
+
+// openItem puts the item in the hash (#sites/lab-test, #sites/new) and opens its drawer.
+function openItem(tab, item) {
+	history.replaceState(null, "", `#${tab}/${encodeURIComponent(item)}`);
+	syncDrawer(tab, item);
+}
+
+// syncDrawer shows the drawer the hash names. It runs on every route and once the draft is loaded, so a reload opens the
+// drawer again; an item that does not exist drops the item from the hash.
+function syncDrawer(tab, item) {
+	const open = !!item && !!EDITORS[tab] && !$("settingsView").hidden;
+	if (drawer && open && drawer.tab === tab && drawer.item === item) return;
+	dropDrawer();
+	if (!open) return;
+	const spec = EDITORS[tab](item);
+	if (spec) openDrawer(tab, item, spec);
+	else history.replaceState(null, "", `#${tab}`);
+}
+
+function openDrawer(tab, item, spec) {
+	drawer = { tab, item, spec, initial: JSON.stringify(spec.value) };
+	$("drawerTitle").textContent = spec.title;
+	renderDrawerForm();
+	$("drawerDelete").hidden = !spec.remove;
+	$("drawerDiscard").hidden = true;
+	setDrawerError("");
+	$("drawerBackdrop").classList.add("open");
+	$("drawer").classList.add("open");
+	const first = $("drawerForm").querySelector("input:not([readonly]), select");
+	if (first) first.focus();
+}
+
+// dropDrawer hides the drawer without touching the hash or the focus.
+function dropDrawer() {
+	drawer = null;
+	$("drawer").classList.remove("open");
+	$("drawerBackdrop").classList.remove("open");
+}
+
+// closeDrawer closes the drawer, puts the list's hash back and moves the focus to the row of focusItem (the Add button
+// when there is no row).
+function closeDrawer(focusItem = drawer.item) {
+	const { tab } = drawer;
+	dropDrawer();
+	history.replaceState(null, "", `#${tab}`);
+	const row = focusItem && document.querySelector(`section[data-tab="${tab}"] tr[data-key="${CSS.escape(focusItem)}"]`);
+	(row || $(ADD_BUTTONS[tab])).focus();
+}
+
+// requestClose closes the drawer, or asks first when the form has edits.
+function requestClose() {
+	if (!drawer) return;
+	if (JSON.stringify(drawer.spec.value) !== drawer.initial) {
+		$("drawerDiscard").hidden = false;
+		$("drawerDiscardBtn").focus();
+		return;
+	}
+	closeDrawer();
+}
+
+async function drawerFailed(e) {
+	if (e instanceof ApiError && (e.status === 401 || e.status === 403)) await refreshMe();
+	setDrawerError(errorText(e));
+}
+
+async function saveDrawer() {
+	if (!drawer || drawerBusy) return;
+	const d = drawer;
+	drawerBusy = true;
+	setDrawerError("");
+	try {
+		const msg = await d.spec.save();
+		renderAll();
+		if (drawer === d) closeDrawer(d.spec.value.name.trim());
+		setStatus(msg);
+	} catch (e) {
+		await drawerFailed(e);
+	} finally {
+		drawerBusy = false;
+	}
+}
+
+async function deleteDrawer() {
+	if (!drawer || !drawer.spec.remove || drawerBusy) return;
+	const d = drawer;
+	drawerBusy = true;
+	setDrawerError("");
+	try {
+		const msg = await d.spec.remove();
+		renderAll();
+		if (drawer === d) closeDrawer(null);
+		setStatus(msg);
+	} catch (e) {
+		await drawerFailed(e);
+	} finally {
+		drawerBusy = false;
+	}
+}
+
+for (const [tab, id] of Object.entries(ADD_BUTTONS)) $(id).addEventListener("click", () => openItem(tab, "new"));
+$("drawerForm").addEventListener("submit", (e) => {
+	e.preventDefault();
+	saveDrawer();
+});
+$("drawerDelete").addEventListener("click", deleteDrawer);
+$("drawerCancel").addEventListener("click", requestClose);
+$("drawerClose").addEventListener("click", requestClose);
+$("drawerBackdrop").addEventListener("click", requestClose);
+$("drawerDiscardBtn").addEventListener("click", () => closeDrawer());
+$("drawerKeep").addEventListener("click", () => { $("drawerDiscard").hidden = true; });
+document.addEventListener("keydown", (e) => {
+	if (e.key === "Escape" && drawer) requestClose();
+});
 
 // --- netbox --------------------------------------------------------------------------------------------------------
 
@@ -1175,7 +1374,7 @@ function renderWizard() {
 		content = [textField("HEC endpoint", o, "hec-endpoint", "otel.hec-endpoint"), tokenRow()];
 	} else if (step === 1) {
 		const used = [...new Set(Object.values(state.draft["platform-defaults"]).map((d) => d.credentials))].sort();
-		content = used.length ? used.map((n) => credentialCard(n)) : [h("p", { text: "No platform default has a credential set." })];
+		content = used.length ? used.map((n) => credentialValues(n)) : [h("p", { text: "No platform default has a credential set." })];
 	} else if (step === 2) {
 		content = [h("pre", { text: state.changes.diff || "No pending changes." })];
 	} else {

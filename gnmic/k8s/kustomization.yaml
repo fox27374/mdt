@@ -35,6 +35,6 @@ components:
 # Project version (root VERSION); scripts/bump-version rewrites it. Not in selectors, so a bump does not touch immutable Deployment selectors.
 labels:
   - pairs:
-      app.kubernetes.io/version: "2.15.0"
+      app.kubernetes.io/version: "2.16.0"
     includeSelectors: false
     includeTemplates: true
