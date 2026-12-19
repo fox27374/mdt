@@ -1444,6 +1444,7 @@ function renderChanges() {
 	$("deployCount").hidden = c.total === 0;
 	$("deployCount").textContent = c.total;
 	renderSyncState();
+	renderRestart();
 	const pill = $("pendingPill");
 	pill.hidden = state.user === "" || !hasPending();
 	if (state.draftError) {
@@ -1458,11 +1459,37 @@ function renderChanges() {
 	renderHistory();
 }
 
+// renderRestart shows the podman restart: the host restarts the containers after a deploy (restartPending is the time the
+// request was written). It polls every 5 s until the marker is gone and warns after 2 minutes. Kubernetes never sends it.
+let restartTimer = null;
+function renderRestart() {
+	const since = state.changes.restartPending;
+	const note = $("restartNote");
+	note.hidden = !since;
+	if (!since) {
+		clearTimeout(restartTimer);
+		restartTimer = null;
+		return;
+	}
+	const minutes = (Date.now() - Date.parse(since)) / 60000;
+	note.textContent = minutes > 2
+		? "Restart pending for more than 2 min: check mdt-apply.service on the host."
+		: "Deployed, waiting for restart.";
+	if (!restartTimer) {
+		restartTimer = setTimeout(async () => {
+			restartTimer = null;
+			await refreshChanges();
+			renderChanges();
+		}, 5000);
+	}
+}
+
 const deployNow = run(async () => {
 	await putDraft();
 	const entry = await api("POST", "/api/v1/apply");
 	await loadDraft();
 	await refreshStatus();
+	await refreshChanges();
 	renderAll();
 	setStatus("deployed: " + entry.summary);
 });

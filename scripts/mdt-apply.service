@@ -1,0 +1,10 @@
+[Unit]
+Description=Restart the mdt containers listed in the manager's restart marker
+
+[Service]
+Type=oneshot
+# Optional overrides: MDT_DIR, MDT_COMPOSE (see scripts/mdt-apply).
+EnvironmentFile=-%h/.config/mdt-apply.env
+ExecStart=%h/.local/bin/mdt-apply
+# The containers started here stay in this unit's cgroup: on exit stop only the script, not them.
+KillMode=process

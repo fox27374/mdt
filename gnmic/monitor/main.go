@@ -17,6 +17,7 @@ import (
 	"gnmic-monitor/consulsync"
 	"gnmic-monitor/kube"
 	"gnmic-monitor/netbox"
+	"gnmic-monitor/podman"
 	"gnmic-monitor/settings"
 )
 
@@ -121,18 +122,27 @@ func main() {
 		collectors = podCollectors(kc, collectorsK8sSelector)
 	}
 
-	// The manager (MANAGER=k8s): settings, rendered configs and history in ConfigMaps.
+	// The manager (MANAGER=k8s): settings, rendered configs and history in ConfigMaps. MANAGER=podman keeps the same
+	// objects as files in STATE_DIR (see package podman).
 	var mgr *apply.Manager
 	switch managerMode {
 	case "":
-	case "k8s":
+	case "k8s", "podman":
 		cat, err := catalog.Load()
 		if err != nil {
 			log.Fatalf("catalog: %v", err)
 		}
-		mgr = apply.New(kc, cat)
+		var cluster apply.Cluster = kc
+		if managerMode == "podman" {
+			pb, err := podman.New(env("STATE_DIR", "/app/state"))
+			if err != nil {
+				log.Fatalf("state dir: %v", err)
+			}
+			cluster = pb
+		}
+		mgr = apply.New(cluster, cat)
 	default:
-		log.Fatalf("MANAGER %q: only k8s is known", managerMode)
+		log.Fatalf("MANAGER %q: only k8s and podman are known", managerMode)
 	}
 
 	// Parse poll interval
@@ -259,7 +269,11 @@ func main() {
 	serve := server.ListenAndServe
 	if mgr != nil {
 		// The certificate is read once here: a replaced mdt-tls Secret takes effect after a restart.
-		cert, err := mgr.EnsureTLS(ctx, kc.Namespace())
+		ns := "" // podman: no namespace
+		if kc != nil {
+			ns = kc.Namespace()
+		}
+		cert, err := mgr.EnsureTLS(ctx, ns)
 		if err != nil {
 			log.Fatalf("manager certificate: %v", err)
 		}

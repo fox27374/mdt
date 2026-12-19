@@ -7,10 +7,10 @@ services:
       - 8600:8600/udp
 
   gnmic-1:
-    command: "subscribe --config /app/config/${GNMIC_CONFIG:-mdt.yaml} --debug"
+    command: "subscribe --config /app/config/mdt-consul.yaml --debug"
 
   gnmic-2:
-    command: "subscribe --config /app/config/${GNMIC_CONFIG:-mdt.yaml} --debug"
+    command: "subscribe --config /app/config/mdt-consul.yaml --debug"
 
   gnmic-output:
     command: "collect --config /app/config/output.yaml --debug"

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# LEGACY (podman): the manager owns the configs on podman since ADR 0001 and writes them to gnmic/state/; the
+# hand-edited files below are no longer what runs. Kept for the Kubernetes-free host until the old stack is retired.
 # Deploy gnmic/config/mdt.yaml, mdt-consul.yaml, consul/targets.hcl, netbox-targets.tmpl and otel.yaml to the live stack on the container host and restart it.
 # mdt-consul.yaml and netbox-targets.tmpl are generated (python3 gnmic/k8s/generate) and are not checked here: run generate before deploying.
 # Maintainer script; needs MDTHOST. The live stack runs from /home/claude/mdt/gnmic (compose project, claude-owned).

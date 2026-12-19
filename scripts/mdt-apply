@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Host side of the podman manager (ADR 0001): restarts the compose services that the manager lists in its restart
+# marker, then removes the marker. mdt-apply.path starts it when the marker appears; run it by hand to retry (the
+# marker stays until every service restarted).
+# Env (optional): MDT_DIR compose dir with compose.yaml and state/ [$HOME/mdt/gnmic]; MDT_COMPOSE [podman-compose].
+#
+#   install -m 755 scripts/mdt-apply ~/.local/bin/mdt-apply
+set -euo pipefail
+dir=${MDT_DIR:-$HOME/mdt/gnmic}
+marker=$dir/state/restart
+compose=${MDT_COMPOSE:-podman-compose}
+[ -f "$marker" ] || { echo "no restart marker in $marker, nothing to do"; exit 0; }
+export PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+cd "$dir"
+svcs=$(sort -u "$marker" | grep -v '^$' || true)  # one name per line, no spaces: checked below
+# The manager writes these names only; anything else is refused before the first restart, and the monitor is never
+# restarted here.
+for svc in $svcs; do
+  case $svc in
+    gnmic-1 | gnmic-2 | gnmic-output | otel-collector) ;;
+    *) echo "refusing unknown service in marker: $svc" >&2; exit 1 ;;
+  esac
+done
+for svc in $svcs; do
+  echo "restarting $svc"
+  podman rm -f "$svc" >/dev/null 2>&1 || true
+  "$compose" --in-pod false up -d --no-deps "$svc" >/dev/null
+done
+rm -f "$marker"
+echo "restart done"

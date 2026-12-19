@@ -231,10 +231,17 @@ type Section struct {
 }
 
 // Changes is what Deploy would do: the diff text, the sections changed, and the total number of changes.
+// RestartPending is set while a podman restart is waiting for the host (the time it was requested); Kubernetes has none.
 type Changes struct {
-	Diff    string    `json:"diff"`
-	Summary []Section `json:"summary"`
-	Total   int       `json:"total"`
+	Diff           string     `json:"diff"`
+	Summary        []Section  `json:"summary"`
+	Total          int        `json:"total"`
+	RestartPending *time.Time `json:"restartPending,omitempty"`
+}
+
+// restartStatus is implemented by a Cluster that restarts its containers outside the manager (podman).
+type restartStatus interface {
+	RestartPending() (time.Time, bool)
 }
 
 // settingsSections are the top-level settings sections in the order the summary shows them. The bool says whether
@@ -261,6 +268,11 @@ func (m *Manager) Changes(ctx context.Context) (Changes, error) {
 	defer m.mu.Unlock()
 	var out strings.Builder
 	c := Changes{Summary: []Section{}}
+	if rs, ok := m.cluster.(restartStatus); ok {
+		if since, pending := rs.RestartPending(); pending {
+			c.RestartPending = &since
+		}
+	}
 	if m.draft != nil {
 		// The settings first: targets, sites and assignments change no rendered file.
 		cur, err := m.readData(ctx, settingsMap)

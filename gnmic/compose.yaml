@@ -5,7 +5,7 @@ x-mdt: &mdt
     driver: journald
   # Project version, rewritten by scripts/bump-version. Services must not define their own labels: the merge is shallow.
   labels:
-    io.mdt.version: "2.21.0"
+    io.mdt.version: "2.22.0"
 
 # Services that need no host access. Not for consul: its image entrypoint (su-exec, chown) needs CAP_SETUID/SETGID/CHOWN.
 x-hardened: &hardened
@@ -20,7 +20,7 @@ services:
     mem_limit: 128m
     networks:
       - gnmic-net
-    # Service definitions = gnmic targets (config/consul/targets.hcl), read when GNMIC_CONFIG=mdt-consul.yaml.
+    # Service definitions = gnmic targets: the manager registers them here (consulsync); config/consul/targets.hcl is the boot set.
     volumes:
       # Own dir, not /consul/config: the image entrypoint chowns that one and exits on a read-only mount.
       - ./config/consul:/consul/targets:ro,z
@@ -36,10 +36,12 @@ services:
       - GNMIC_CLUSTERING_SERVICE_NAME=gnmic-1
     env_file:
       - ./gnmic_env
+      # Written by the manager (state/credentials.env). Later files win on duplicate keys.
+      - ./state/credentials.env
     volumes:
-      - ./config:/app/config:ro,z
-    # GNMIC_CONFIG=mdt-consul.yaml (shell or gnmic/.env) reads targets from consul (config/consul/targets.hcl) instead of NetBox.
-    command: "subscribe --config /app/config/${GNMIC_CONFIG:-mdt.yaml}"
+      # Rendered by the manager (ADR 0001): mdt-consul.yaml, the targets come from consul.
+      - ./state/mdt-gnmic-config:/app/config:ro,z
+    command: "subscribe --config /app/config/mdt-consul.yaml"
     networks:
       - gnmic-net
     depends_on:
@@ -59,12 +61,12 @@ services:
     container_name: gnmic-output
     mem_limit: 256m
     volumes:
-      - ./config:/app/config:ro,z
+      - ./state/mdt-gnmic-config:/app/config:ro,z
     command: "collect --config /app/config/output.yaml"
     networks:
       - gnmic-net
     ports:
-      - 9273:9273
+      - ${MDT_METRICS_PORT:-9273}:9273
     depends_on:
       - consul
       - nats
@@ -74,13 +76,19 @@ services:
     build: ./monitor
     container_name: gnmic-monitor
     mem_limit: 128m
+    # The manager (MANAGER=podman) owns ./state. The image runs as 65532: keep-id maps it to the host user, so the
+    # files it writes belong to that user (the restart marker is read by scripts/mdt-apply).
+    userns_mode: "keep-id:uid=65532,gid=65532"
     volumes:
-      - ./config/mdt.yaml:/app/config/mdt.yaml:ro,z
+      - ./state:/app/state:z
     networks:
       - gnmic-net
     ports:
-      - 8080:8080
+      # The GUI is HTTPS only in manager mode (LISTEN_TLS). Host port overridable: MDT_HTTPS_PORT=8444 podman-compose up.
+      - ${MDT_HTTPS_PORT:-8443}:8443
     environment:
+      - MANAGER=podman
+      - MDT_CONFIG=/app/state/mdt-gnmic-config/mdt-consul.yaml
       - LOCAL_HOST_NAME=${MONITOR_HOST_NAME:-docker-host}
       - LOCAL_CONTAINER_EXPORTER=1
       - HOSTS=${MONITOR_HOSTS:-}
@@ -98,18 +106,22 @@ services:
     container_name: otel-collector
     # The otel memory_limiter takes 80% of this (config/otel.yaml limit_percentage).
     mem_limit: 512m
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    # Rendered by the manager (state/mdt-otel-config/config.yaml). A directory mount: podman would create a missing file as a directory.
+    command: ["--config=/etc/otelcol-contrib/mdt/config.yaml"]
     networks:
       - gnmic-net
     ports:
-      - 57000:57000
+      - ${MDT_DIALOUT_PORT:-57000}:57000
       - 9464:9464
       # Syslog. Port 514 needs net.ipv4.ip_unprivileged_port_start=514 on the host (/etc/sysctl.d/90-mdt-syslog-port.conf).
-      - 514:9514/udp
+      - ${MDT_SYSLOG_PORT:-514}:9514/udp
     volumes:
-      - ./config/otel.yaml:/etc/otelcol-contrib/config.yaml:ro,z
+      - ./state/mdt-otel-config:/etc/otelcol-contrib/mdt:ro,z
       - /:/hostfs:ro,rslave
-    env_file: ./otel_env
+    env_file:
+      - ./otel_env
+      # Written by the manager (state/otel.env). Later files win on duplicate keys.
+      - ./state/otel.env
     depends_on:
       - gnmic-output
 
