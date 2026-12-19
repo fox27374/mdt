@@ -376,43 +376,6 @@
 			cursor: pointer;
 		}
 
-		.expand-icon {
-			display: inline-block;
-			width: 20px;
-			height: 20px;
-			text-align: center;
-			line-height: 20px;
-			user-select: none;
-			color: var(--muted);
-		}
-
-		.target-row.expanded .expand-icon::after,
-		.host-row.expanded .expand-icon::after {
-			content: "▼";
-		}
-
-		.target-row:not(.expanded) .expand-icon::after,
-		.host-row:not(.expanded) .expand-icon::after {
-			content: "▶";
-		}
-
-		.sub-row {
-			display: none;
-			background-color: var(--field);
-		}
-
-		.target-row.expanded + .sub-row {
-			display: table-row;
-		}
-
-		.host-sub-row {
-			display: table-row;
-		}
-
-		.sub-indent {
-			padding-left: 36px;
-		}
-
 		/* Badges: status colours are fixed; the text is --on-status on the bright fills. */
 		.badge {
 			display: inline-block;
@@ -499,18 +462,24 @@
 			cursor: default;
 		}
 
-		#tableView {
-			margin-top: 16px;
-		}
-
-		/* Topology card */
+		/* The Pipeline card holds the topology; the tooltip is positioned on the page. */
 		#topologyView {
-			background-color: var(--panel);
-			border: 1px solid var(--line);
-			border-radius: var(--radius);
-			padding: 16px;
 			position: relative;
 		}
+
+		/* Two tables side by side (the collector's exporters and receivers); stacked on narrow screens. */
+		.two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+		.two-col .table-wrapper + .table-wrapper { margin-top: 0; }
+		@media (max-width: 1100px) { .two-col { grid-template-columns: minmax(0, 1fr); } }
+
+		/* The read-only drawers of the status pages and the Deploy history: labelled facts and their tables. */
+		.detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 13px; }
+		.detail dt { color: var(--muted); }
+		.detail dd { margin: 0; overflow-wrap: anywhere; }
+		.drawer-body h3 { margin: 8px 0 0; font-size: 14px; }
+		.drawer-body .table-wrapper td, .drawer-body .table-wrapper th { font-size: 12px; }
+		.drawer-body .muted { margin: 0; }
+
 
 		.tooltip {
 			position: fixed;
@@ -538,19 +507,6 @@
 		.tooltip-line:first-child {
 			font-weight: 600;
 			margin-bottom: 4px;
-		}
-
-		@keyframes highlight {
-			0%, 100% {
-				background-color: transparent;
-			}
-			50% {
-				background-color: var(--accent-soft);
-			}
-		}
-
-		tbody tr.highlight {
-			animation: highlight 1500ms ease-in-out;
 		}
 
 		.node-target {
@@ -1062,42 +1018,43 @@
 					</div>
 
 		<div id="overviewTab" data-tab="overview">
-		<div id="topologyView">
-			<svg id="topologySvg" role="img" aria-label="Pipeline topology" width="100%"></svg>
-			<div id="topologyLegend" class="legend"></div>
-			<div id="topologyTooltip" class="tooltip" hidden></div>
-		</div>
+		<section class="card" id="topologyCard">
+			<h2>Pipeline</h2>
+			<div id="topologyView">
+				<svg id="topologySvg" role="img" aria-label="Pipeline topology" width="100%"></svg>
+				<div id="topologyLegend" class="legend"></div>
+				<div id="topologyTooltip" class="tooltip" hidden></div>
+			</div>
+		</section>
 
-		<div id="tableView">
+		<section class="card" id="targetsCard">
+			<h2>Targets</h2>
 			<div class="table-wrapper">
 				<table>
 					<thead>
 						<tr>
-							<th></th>
 							<th>Target</th>
 							<th>Address</th>
 							<th>Owner</th>
-							<th>Subscription / Interval</th>
-							<th>Last Seen / Events</th>
 							<th>Status</th>
 							<th>Reason</th>
+							<th></th>
 						</tr>
 					</thead>
 					<tbody id="targets"></tbody>
 				</table>
 			</div>
-		</div>
-
+		</section>
 		</div>
 
 		<div id="systemTab" data-tab="system" hidden>
-		<div id="hostsPanel" hidden>
+		<section class="card" id="hostsPanel" hidden>
+			<h2>Hosts</h2>
 			<div class="summary" id="hostsSummary"></div>
 			<div class="table-wrapper">
 				<table id="hostsTable">
 					<thead>
 						<tr>
-							<th></th>
 							<th>Host</th>
 							<th>Level</th>
 							<th>CPU</th>
@@ -1105,14 +1062,16 @@
 							<th>Disk (worst)</th>
 							<th>Network (worst)</th>
 							<th>Reason</th>
+							<th></th>
 						</tr>
 					</thead>
 					<tbody id="hostsTableBody"></tbody>
 				</table>
 			</div>
-		</div>
+		</section>
 
-		<div id="containersPanel" hidden>
+		<section class="card" id="containersPanel" hidden>
+			<h2>Containers</h2>
 			<div class="summary" id="containersSummary"></div>
 			<div class="table-wrapper">
 				<table id="containersTable">
@@ -1127,64 +1086,71 @@
 					<tbody id="containersTableBody"></tbody>
 				</table>
 			</div>
-		</div>
-		<div id="otelPanel" hidden>
+		</section>
+
+		<section class="card" id="otelPanel" hidden>
+			<h2>OpenTelemetry collector</h2>
 			<div class="summary" id="otelSummary"></div>
-			<div class="table-wrapper">
-				<table id="otelExportersTable">
-					<thead>
-						<tr>
-							<th>Exporter</th>
-							<th>Sent / s</th>
-							<th>Failed / s</th>
-							<th>Queue used</th>
-						</tr>
-					</thead>
-					<tbody id="otelExportersBody"></tbody>
-				</table>
+			<div class="two-col">
+				<div class="table-wrapper">
+					<table id="otelExportersTable">
+						<thead>
+							<tr>
+								<th>Exporter</th>
+								<th>Sent / s</th>
+								<th>Failed / s</th>
+								<th>Queue used</th>
+							</tr>
+						</thead>
+						<tbody id="otelExportersBody"></tbody>
+					</table>
+				</div>
+				<div class="table-wrapper">
+					<table id="otelReceiversTable">
+						<thead>
+							<tr>
+								<th>Receiver</th>
+								<th>Accepted / s</th>
+								<th>Refused / s</th>
+								<th>Failed / s</th>
+							</tr>
+						</thead>
+						<tbody id="otelReceiversBody"></tbody>
+					</table>
+				</div>
 			</div>
-			<div class="table-wrapper">
-				<table id="otelReceiversTable">
-					<thead>
-						<tr>
-							<th>Receiver</th>
-							<th>Accepted / s</th>
-							<th>Refused / s</th>
-							<th>Failed / s</th>
-						</tr>
-					</thead>
-					<tbody id="otelReceiversBody"></tbody>
-				</table>
-			</div>
-		</div>
+		</section>
 		</div>
 
 		<div id="metricsTab" data-tab="metrics" hidden>
-			<div class="filters">
-				<label>Metric name
-					<input type="search" id="fName" placeholder="contains…">
-				</label>
-				<label>Labels
-					<input type="search" id="fLabel" placeholder="key or key=value, comma-separated">
-				</label>
-				<label>Target
-					<input type="search" id="fTarget" placeholder="target / source name">
-				</label>
-				<button type="button" id="fRefresh">Refresh</button>
-			</div>
-			<div class="summary" id="metricsSummary"></div>
-			<div class="table-wrapper">
-				<table id="metricsTable">
-					<thead>
-						<tr>
-							<th>Metric</th>
-							<th>Labels</th>
-							<th>Value</th>
-						</tr>
-					</thead>
-					<tbody id="metricsBody"></tbody>
-				</table>
-			</div>
+			<section class="card">
+				<h2>Series</h2>
+				<div class="filters">
+					<label>Metric name
+						<input type="search" id="fName" placeholder="contains…">
+					</label>
+					<label>Labels
+						<input type="search" id="fLabel" placeholder="key or key=value, comma-separated">
+					</label>
+					<label>Target
+						<input type="search" id="fTarget" placeholder="target / source name">
+					</label>
+					<button type="button" id="fRefresh">Refresh</button>
+				</div>
+				<div class="summary" id="metricsSummary"></div>
+				<div class="table-wrapper">
+					<table id="metricsTable">
+						<thead>
+							<tr>
+								<th>Metric</th>
+								<th>Labels</th>
+								<th>Value</th>
+							</tr>
+						</thead>
+						<tbody id="metricsBody"></tbody>
+					</table>
+				</div>
+			</section>
 		</div>
 				</div>
 
@@ -1266,24 +1232,32 @@
 
 
 			<section data-tab="deploy" hidden>
-				<h2>Deploy</h2>
-				<p class="muted">Changes are saved as you edit them. Deploy applies the pending changes to the collectors; Discard drops the pending settings.</p>
-				<ul id="changeSummary"></ul>
-				<pre id="diff"></pre>
-				<div class="row">
-					<button type="button" id="deployBtn" class="primary">Deploy</button>
-					<button type="button" id="discardBtn">Discard changes</button>
-					<span class="status" id="status"></span>
-				</div>
-				<p class="muted">Pending secret changes are not discarded: enter a value again to change it.</p>
-				<h2>History</h2>
-				<p class="muted">Each applied version. Rollback applies that version again as a new entry. Secret values are never part of the history.</p>
-				<div class="table-wrapper">
-					<table>
-						<thead><tr><th>#</th><th>Time</th><th>Who</th><th>Change</th><th></th></tr></thead>
-						<tbody id="historyBody"></tbody>
-					</table>
-				</div>
+				<section class="card">
+					<h2>Pending changes</h2>
+					<p class="muted">Changes are saved as you edit them. Deploy applies the pending changes to the collectors; Discard drops the pending settings.</p>
+					<ul id="changeSummary"></ul>
+					<div class="row">
+						<button type="button" id="deployBtn" class="primary">Deploy</button>
+						<button type="button" id="discardBtn">Discard changes</button>
+						<span class="status" id="status"></span>
+					</div>
+					<p class="muted">Pending secret changes are not discarded: enter a value again to change it.</p>
+				</section>
+				<section class="card" id="diffCard">
+					<h2>Diff</h2>
+					<div class="row"><button type="button" id="diffToggle" aria-controls="diff" aria-expanded="true">Hide diff</button></div>
+					<pre id="diff"></pre>
+				</section>
+				<section class="card">
+					<h2>History</h2>
+					<p class="muted">Each applied version. Rollback applies that version again as a new entry. Secret values are never part of the history. Click a version to roll back to it.</p>
+					<div class="table-wrapper">
+						<table>
+							<thead><tr><th>#</th><th>Time</th><th>Who</th><th>Change</th><th></th></tr></thead>
+							<tbody id="historyBody"></tbody>
+						</table>
+					</div>
+				</section>
 			</section>
 			</div>
 				</div>
@@ -1301,7 +1275,7 @@
 				<button type="button" id="drawerDiscardBtn">Discard</button>
 				<button type="button" id="drawerKeep">Keep editing</button>
 			</div>
-			<div class="drawer-foot">
+			<div class="drawer-foot" id="drawerFoot">
 				<button type="button" class="danger" id="drawerDelete" hidden>Delete</button>
 				<span class="spacer"></span>
 				<button type="button" id="drawerCancel">Cancel</button>

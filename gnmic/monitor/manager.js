@@ -27,6 +27,8 @@ const state = {
 	targetSource: "",
 	targetSearch: "",
 	probes: {}, // target name -> the last Test connection result {ok, text, title} (the Status column)
+	diffOpen: true, // the Diff card: shown or collapsed
+	lastDiff: "", // the diff the Diff card last showed: a new diff opens the card again
 };
 
 const $ = (id) => document.getElementById(id);
@@ -146,12 +148,13 @@ function run(fn) {
 
 const STATUS_TABS = ["overview", "system", "metrics"];
 const SETTINGS_TABS = ["profiles", "credentials", "sites", "targets", "netbox", "defaults", "otel", "deploy"];
+const READONLY_TABS = ["overview", "system"]; // the status tabs with a read-only drawer for an item (a target, a host)
 
 // PAGE_INFO: the page title and the one-line subtitle of each tab, in the header.
 const PAGE_INFO = {
-	overview: ["Overview", "Pipeline health"],
-	system: ["System", "Hosts and containers"],
-	metrics: ["Metrics", "Prometheus series from gnmic"],
+	overview: ["Overview", "Pipeline and target status"],
+	system: ["System", "Hosts, containers and the OpenTelemetry collector"],
+	metrics: ["Metrics", "Raw metrics of the collectors"],
 	profiles: ["Subscription profiles", "What each platform subscribes to"],
 	credentials: ["Credential sets", "Write-only secrets for the targets"],
 	sites: ["Sites", "Telemetry sites of the targets"],
@@ -406,7 +409,7 @@ async function addToDraft(add) {
 	}
 }
 
-// listRow is a row of a list page: a click, or Enter or Space on the focused row, opens the item's drawer.
+// listRow is a row of a list page or a status table: a click, or Enter or Space on the focused row, opens the item's drawer.
 function listRow(tab, key, cells) {
 	const open = () => openItem(tab, key);
 	return h("tr", { tabindex: 0, "data-key": key, onclick: open, onkeydown: (e) => {
@@ -962,23 +965,64 @@ function setDrawerError(msg) {
 	$("drawerError").hidden = !msg;
 }
 
-// openItem puts the item in the hash (#sites/lab-test, #sites/new) and opens its drawer.
+// openItem puts the item in the hash (#sites/lab-test, #sites/new) and opens its drawer. The status pages open their
+// read-only drawers through it too.
 function openItem(tab, item) {
 	history.replaceState(null, "", `#${tab}/${encodeURIComponent(item)}`);
 	syncDrawer(tab, item);
 }
+window.openItem = openItem;
 
-// syncDrawer shows the drawer the hash names. It runs on every route and once the draft is loaded, so a reload opens the
-// drawer again; an item that does not exist drops the item from the hash.
+// drawerSpec builds the drawer of an item: a status item (overview, system), a Deploy version, or a list page's editor.
+// null when the data has no such item.
+function drawerSpec(tab, item, params) {
+	if (READONLY_TABS.includes(tab)) {
+		const edit = state.user !== "" && !!state.draft && allTargets().some((x) => x.t.name === item);
+		return window.statusView.drawer(tab, item, { edit });
+	}
+	if (tab === "deploy") return versionDrawer(item);
+	return EDITORS[tab](item, params);
+}
+
+// syncDrawer shows the drawer the hash names. It runs on every route, once the draft is loaded and on each status poll, so
+// a reload opens the drawer again; an item that does not exist drops the item from the hash. The status drawers are read
+// by everyone; the editors and the Deploy drawer need the settings view (a login and the draft).
 function syncDrawer(tab, item, params) {
-	const open = !!item && !!EDITORS[tab] && !$("settingsView").hidden;
-	if (drawer && open && drawer.tab === tab && drawer.item === item) return;
+	const open = !!item && (READONLY_TABS.includes(tab) || !$("settingsView").hidden && (!!EDITORS[tab] || tab === "deploy"));
+	if (drawer && open && drawer.tab === tab && drawer.item === item) {
+		if (drawer.spec.readonly) refreshDrawer();
+		return;
+	}
 	dropDrawer();
 	if (!open) return;
-	const spec = EDITORS[tab](item, params);
+	const spec = drawerSpec(tab, item, params);
 	if (spec) openDrawer(tab, item, spec);
-	else history.replaceState(null, "", `#${tab}`);
+	else if (!(READONLY_TABS.includes(tab) && !window.statusView.ready())) history.replaceState(null, "", `#${tab}`); // the status data may still come
 }
+
+// refreshDrawer re-renders the open read-only drawer from the latest data, keeping the focus inside it. An item that is
+// gone closes the drawer.
+function refreshDrawer() {
+	if (!drawer || !drawer.spec.readonly) return;
+	const { tab, item } = drawer;
+	const spec = drawerSpec(tab, item, new URLSearchParams());
+	if (!spec) {
+		dropDrawer();
+		if (location.hash.startsWith(`#${tab}/`)) history.replaceState(null, "", `#${tab}`);
+		return;
+	}
+	drawer.spec = spec;
+	const focusId = $("drawerForm").contains(document.activeElement) ? document.activeElement.id : "";
+	renderDrawerForm();
+	if (focusId && $(focusId)) $(focusId).focus();
+}
+
+// The status poll re-renders the open status drawer, or opens the item the hash names once its data is in.
+document.addEventListener("statusupdate", () => {
+	const [path, qs] = location.hash.slice(1).split("?");
+	const [name, item] = path.split("/");
+	if (READONLY_TABS.includes(name) && item) syncDrawer(name, decodeURIComponent(item), new URLSearchParams(qs || ""));
+});
 
 function openDrawer(tab, item, spec) {
 	drawer = { tab, item, spec, initial: JSON.stringify(spec.value) };
@@ -986,11 +1030,12 @@ function openDrawer(tab, item, spec) {
 	renderDrawerForm();
 	$("drawerDelete").hidden = !spec.remove;
 	$("drawerDiscard").hidden = true;
+	$("drawerFoot").hidden = !!spec.readonly; // a read-only drawer closes with the × button, Escape or a click outside
 	setDrawerError("");
 	$("drawerBackdrop").classList.add("open");
 	$("drawer").classList.add("open");
 	const first = $("drawerForm").querySelector("input:not([readonly]), select");
-	if (first) first.focus();
+	(first || $("drawerClose")).focus();
 }
 
 // dropDrawer hides the drawer without touching the hash or the focus.
@@ -1006,8 +1051,9 @@ function closeDrawer(focusItem = drawer.item) {
 	const { tab } = drawer;
 	dropDrawer();
 	history.replaceState(null, "", `#${tab}`);
-	const row = focusItem && document.querySelector(`section[data-tab="${tab}"] tr[data-key="${CSS.escape(focusItem)}"]`);
-	(row || $(ADD_BUTTONS[tab])).focus();
+	const row = focusItem && document.querySelector(`[data-tab="${tab}"] tr[data-key="${CSS.escape(focusItem)}"]`);
+	const add = ADD_BUTTONS[tab];
+	(row || (add && $(add)))?.focus();
 }
 
 // requestClose closes the drawer, or asks first when the form has edits.
@@ -1368,13 +1414,31 @@ function describeSection(s) {
 	return `${s.section}: ${parts.join(", ")}`;
 }
 
+// renderDiff shows the Diff card. A long diff (more than 40 lines) starts collapsed: the summary above has the changes.
+function renderDiff() {
+	const diff = state.changes.diff || "";
+	if (diff !== state.lastDiff) {
+		state.lastDiff = diff;
+		state.diffOpen = diff.split("\n").length <= 40;
+	}
+	$("diff").textContent = diff || "No pending changes.";
+	$("diff").hidden = !state.diffOpen;
+	$("diffToggle").hidden = !diff;
+	$("diffToggle").textContent = state.diffOpen ? "Hide diff" : "Show diff";
+	$("diffToggle").setAttribute("aria-expanded", String(state.diffOpen));
+}
+$("diffToggle").addEventListener("click", () => {
+	state.diffOpen = !state.diffOpen;
+	renderDiff();
+});
+
 // renderChanges shows the pending changes: the header pill, the count on the Deploy menu item and the Deploy page.
 function renderChanges() {
 	const c = state.changes;
 	const secrets = c.summary.find((s) => s.section === "secrets");
 	const settingsChanges = c.total - (secrets ? secrets.changed : 0);
 	$("changeSummary").replaceChildren(...c.summary.map((s) => h("li", { text: describeSection(s) })));
-	$("diff").textContent = c.diff || "No pending changes.";
+	renderDiff();
 	$("deployBtn").disabled = c.total === 0 || state.draftError !== "";
 	$("discardBtn").disabled = settingsChanges === 0 && state.draftError === "";
 	$("deployCount").hidden = c.total === 0;
@@ -1423,20 +1487,35 @@ $("discardBtn").addEventListener("click", discardNow);
 
 function renderHistory() {
 	const body = $("historyBody");
+	body.replaceChildren(...state.history.map((e) => listRow("deploy", String(e.id), [e.id, new Date(e.time).toLocaleString(), e.who, e.summary])));
+	if (!state.history.length) body.append(emptyRow(5, "No history yet."));
+	if (drawer && drawer.tab === "deploy") refreshDrawer(); // the version drawer: its Rollback waits for pending changes
+}
+
+// versionDrawer is the drawer of a history entry: its facts and Rollback, which applies that version again as a new entry.
+// Rollback waits while changes are pending.
+function versionDrawer(id) {
+	const e = state.history.find((x) => String(x.id) === id);
+	if (!e) return null;
 	const pending = hasPending();
-	body.replaceChildren(...state.history.map((e) => h("tr", {},
-		h("td", { text: e.id }),
-		h("td", { text: new Date(e.time).toLocaleString() }),
-		h("td", { text: e.who }),
-		h("td", { text: e.summary }),
-		h("td", {}, h("button", { type: "button", text: "Rollback", disabled: pending,
-			title: pending ? "Deploy or discard pending changes first" : null, onclick: run(async () => {
-			await api("POST", "/api/v1/rollback/" + e.id);
-			await refreshStatus();
-			renderAll();
-			setStatus(`rolled back to version ${e.id}`);
-		}) })))));
-	if (!state.history.length) body.append(h("tr", {}, h("td", { colspan: 5, text: "No history yet." })));
+	return {
+		title: `Version ${e.id}`,
+		readonly: true,
+		value: {},
+		render: () => [
+			h("dl", { class: "detail" },
+				h("dt", { text: "Time" }), h("dd", { text: new Date(e.time).toLocaleString() }),
+				h("dt", { text: "Who" }), h("dd", { text: e.who }),
+				h("dt", { text: "Summary" }), h("dd", { text: e.summary })),
+			h("p", { class: "muted", text: pending ? "Deploy or discard pending changes first." : "" }),
+			h("div", { class: "row" }, h("button", { type: "button", id: "rollbackBtn", text: "Rollback", disabled: pending, onclick: run(async () => {
+				await api("POST", "/api/v1/rollback/" + e.id);
+				await refreshStatus();
+				renderAll();
+				setStatus(`rolled back to version ${e.id}`);
+			}) })),
+		],
+	};
 }
 
 // --- wizard --------------------------------------------------------------------------------------------------------
