@@ -2,8 +2,6 @@
 // from /api/status every 10 s while a status tab is shown. The page shell (menu, login, routes) is in manager.js.
 (() => {
 		const state = {
-			expandedTargets: new Set(),
-			expandedHosts: new Set(),
 			lastData: null,
 			lastSuccessTime: null,
 			topology: null,
@@ -443,205 +441,31 @@
 			legend.appendChild(unknownItem);
 		}
 
-		function renderTargets(targets) {
-			const tbody = document.getElementById("targets");
-			tbody.innerHTML = "";
-
-			const sorted = sortTargets([...targets]);
-
-			for (const target of sorted) {
-				const targetRow = document.createElement("tr");
-				targetRow.className = "target-row";
-				targetRow.dataset.name = target.name;
-				if (state.expandedTargets.has(target.name)) {
-					targetRow.classList.add("expanded");
-				}
-
-				const expandCell = document.createElement("td");
-				const expandIcon = document.createElement("span");
-				expandIcon.className = "expand-icon";
-				expandCell.appendChild(expandIcon);
-
-				const nameCell = document.createElement("td");
-				nameCell.textContent = target.name;
-
-				const addrCell = document.createElement("td");
-				addrCell.textContent = target.address;
-
-				const ownerCell = document.createElement("td");
-				ownerCell.textContent = target.owner;
-
-				const statusCell = document.createElement("td");
-				const badge = document.createElement("span");
-				badge.className = `badge ${statusClass(target.status)}`;
-				badge.textContent = target.status + (target.waiting > 0 ? ` (${target.waiting} waiting)` : "") + (target.empty > 0 ? ` (${target.empty} empty)` : "");
-				statusCell.appendChild(badge);
-
-				const reasonCell = document.createElement("td");
-				reasonCell.textContent = target.reason || "";
-
-				targetRow.appendChild(expandCell);
-				targetRow.appendChild(nameCell);
-				targetRow.appendChild(addrCell);
-				targetRow.appendChild(ownerCell);
-				// Subscription / Interval and Last Seen / Events have no target-level value
-				targetRow.appendChild(document.createElement("td"));
-				targetRow.appendChild(document.createElement("td"));
-				targetRow.appendChild(statusCell);
-				targetRow.appendChild(reasonCell);
-
-				targetRow.addEventListener("click", () => {
-					targetRow.classList.toggle("expanded");
-					if (targetRow.classList.contains("expanded")) {
-						state.expandedTargets.add(target.name);
-						// Show all sub-rows for this target
-						let nextRow = targetRow.nextSibling;
-						while (nextRow) {
-							if (!nextRow.classList) {
-								nextRow = nextRow.nextSibling;
-								continue;
-							}
-							if (nextRow.classList.contains("target-row")) break;
-							if (nextRow.classList.contains("sub-row")) {
-								nextRow.style.display = "table-row";
-							}
-							nextRow = nextRow.nextSibling;
-						}
-					} else {
-						state.expandedTargets.delete(target.name);
-						// Hide all sub-rows for this target
-						let nextRow = targetRow.nextSibling;
-						while (nextRow) {
-							if (!nextRow.classList) {
-								nextRow = nextRow.nextSibling;
-								continue;
-							}
-							if (nextRow.classList.contains("target-row")) break;
-							if (nextRow.classList.contains("sub-row")) {
-								nextRow.style.display = "none";
-							}
-							nextRow = nextRow.nextSibling;
-						}
-					}
-				});
-
-				tbody.appendChild(targetRow);
-
-				// Add sub-rows for subscriptions
-				if (target.subs && target.subs.length > 0) {
-					for (const sub of target.subs) {
-						const subRow = document.createElement("tr");
-						subRow.className = "sub-row";
-
-						const emptyCell = document.createElement("td");
-						subRow.appendChild(emptyCell);
-
-						const subCell = document.createElement("td");
-						subCell.className = "sub-indent";
-						subCell.textContent = sub.name;
-						subRow.appendChild(subCell);
-
-						const addrCell2 = document.createElement("td");
-						subRow.appendChild(addrCell2);
-
-						const ownerCell2 = document.createElement("td");
-						subRow.appendChild(ownerCell2);
-
-						const intervalCell = document.createElement("td");
-						intervalCell.textContent = sub.interval;
-						subRow.appendChild(intervalCell);
-
-						// Last Seen / Events share one column: relative time + event count
-						const lastSeenCell = document.createElement("td");
-						const lastSeenDate = sub.last_seen ? new Date(sub.last_seen) : null;
-						lastSeenCell.textContent = formatRelativeTime(lastSeenDate) + " · " + sub.count;
-						if (lastSeenDate) {
-							lastSeenCell.title = lastSeenDate.toISOString();
-						}
-						subRow.appendChild(lastSeenCell);
-
-						const subStatusCell = document.createElement("td");
-						const subBadge = document.createElement("span");
-						subBadge.className = `badge ${statusClass(sub.status)}`;
-						subBadge.textContent = sub.status;
-						subStatusCell.appendChild(subBadge);
-						subRow.appendChild(subStatusCell);
-
-						const subReasonCell = document.createElement("td");
-						subReasonCell.textContent = sub.reason || "";
-						subRow.appendChild(subReasonCell);
-
-						tbody.appendChild(subRow);
-					}
-					// Apply initial visibility state for sub-rows
-					if (state.expandedTargets.has(target.name)) {
-						let nextRow = targetRow.nextSibling;
-						while (nextRow) {
-							if (!nextRow.classList) {
-								nextRow = nextRow.nextSibling;
-								continue;
-							}
-							if (nextRow.classList.contains("target-row")) break;
-							if (nextRow.classList.contains("sub-row")) {
-								nextRow.style.display = "table-row";
-							}
-							nextRow = nextRow.nextSibling;
-						}
-					}
-				}
-			}
+		// targetBadge is the status of a target, with its waiting and empty subscription counts.
+		function targetBadge(t) {
+			return h("span", { class: `badge ${statusClass(t.status)}`, text: t.status + (t.waiting > 0 ? ` (${t.waiting} waiting)` : "") + (t.empty > 0 ? ` (${t.empty} empty)` : "") });
 		}
 
-		function renderHostSubRows(tbody, hostRow, host) {
-			// Helper to create disk or NIC sub-row
-			function createMetricSubRow(metric, metricType) {
-				// Cells line up with the host table: expand, Host, Level, CPU, Memory, Disk, Network, Reason
-				const subRow = document.createElement("tr");
-				subRow.className = "sub-row host-sub-row";
-				const cells = Array.from({ length: 8 }, () => document.createElement("td"));
-				subRow.append(...cells);
+		// fillRows replaces the rows of a table. The poll redraws them: the focus stays on the row it was on.
+		function fillRows(tbody, rows) {
+			const focused = tbody.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+			tbody.replaceChildren(...rows);
+			if (focused !== undefined) [...tbody.rows].find((r) => r.dataset.key === focused)?.focus();
+		}
 
-				cells[1].className = "sub-indent";
-				cells[1].textContent = metric.name;
+		function renderTargets(targets) {
+			const rows = sortTargets([...targets]).map((t) => listRow("overview", t.name, [t.name, t.address, t.owner, targetBadge(t), t.reason || ""]));
+			fillRows(document.getElementById("targets"), rows.length ? rows : [emptyRow(6, "No targets")]);
+		}
 
-				const levelBadge = document.createElement("span");
-				levelBadge.className = `badge level-${metric.level.toLowerCase()}`;
-				levelBadge.textContent = metric.level;
-				cells[2].appendChild(levelBadge);
+		// metricSpan is a CPU, memory, disk or network value coloured by its level; the name follows a known value.
+		function metricSpan(m, name = "") {
+			const known = m.level !== "UNKNOWN";
+			return h("span", { class: `metric-cell level-${m.level.toLowerCase()}`, text: known ? m.value.toFixed(1) + "%" + (name ? " " + name : "") : "n/a" });
+		}
 
-				const valueCell = cells[metricType === "disk" ? 5 : 6];
-				valueCell.className = `metric-cell level-${metric.level.toLowerCase()}`;
-				if (metric.level === "UNKNOWN") {
-					valueCell.textContent = "n/a";
-				} else {
-					valueCell.textContent = metric.value.toFixed(1) + "%";
-				}
-
-				cells[7].textContent = metric.detail || "";
-
-				return subRow;
-			}
-
-			// Insert after hostRow
-			let insertAfter = hostRow;
-
-			// Add disks
-			if (host.disks && host.disks.length > 0) {
-				for (const disk of host.disks) {
-					const subRow = createMetricSubRow(disk, "disk");
-					insertAfter.parentNode.insertBefore(subRow, insertAfter.nextSibling);
-					insertAfter = subRow;
-				}
-			}
-
-			// Add NICs
-			if (host.nics && host.nics.length > 0) {
-				for (const nic of host.nics) {
-					const subRow = createMetricSubRow(nic, "nic");
-					insertAfter.parentNode.insertBefore(subRow, insertAfter.nextSibling);
-					insertAfter = subRow;
-				}
-			}
+		function levelBadge(level, title = "") {
+			return h("span", { class: `badge level-${level.toLowerCase()}`, text: level, title });
 		}
 
 		function formatBytesUI(bytes) {
@@ -738,15 +562,6 @@
 			}
 		}
 
-		function removeHostSubRows(hostRow) {
-			let next = hostRow.nextSibling;
-			while (next && next.classList && next.classList.contains("sub-row")) {
-				const toRemove = next;
-				next = next.nextSibling;
-				toRemove.parentNode.removeChild(toRemove);
-			}
-		}
-
 		function renderHosts(hosts) {
 			const panel = document.getElementById("hostsPanel");
 			const summary = document.getElementById("hostsSummary");
@@ -760,7 +575,6 @@
 			}
 
 			panel.hidden = false;
-			tbody.innerHTML = "";
 
 			// Count levels
 			const levelCounts = {
@@ -788,101 +602,86 @@
 
 			summary.textContent = summaryText;
 
-			// Render host rows
-			for (const host of hosts) {
-				const hostRow = document.createElement("tr");
-				hostRow.className = "host-row";
-				hostRow.dataset.name = host.name;
-				if (state.expandedHosts.has(host.name)) {
-					hostRow.classList.add("expanded");
-				}
+			fillRows(tbody, hosts.map((host) => listRow("system", host.name, [
+				host.name,
+				levelBadge(host.level, new Date(host.updated).toISOString()),
+				metricSpan(host.cpu),
+				metricSpan(host.memory),
+				metricSpan(host.disk, host.disk.name),
+				metricSpan(host.network, host.network.name),
+				host.reason || "",
+			])));
+		}
 
-				// Expand cell
-				const expandCell = document.createElement("td");
-				const expandIcon = document.createElement("span");
-				expandIcon.className = "expand-icon";
-				expandCell.appendChild(expandIcon);
-
-				// Host name cell
-				const nameCell = document.createElement("td");
-				nameCell.textContent = host.name;
-
-				// Level cell
-				const levelCell = document.createElement("td");
-				const levelBadge = document.createElement("span");
-				levelBadge.className = `badge level-${host.level.toLowerCase()}`;
-				levelBadge.textContent = host.level;
-				const updatedDate = new Date(host.updated);
-				levelBadge.title = updatedDate.toISOString();
-				levelCell.appendChild(levelBadge);
-
-				// CPU cell
-				const cpuCell = document.createElement("td");
-				cpuCell.className = `metric-cell level-${host.cpu.level.toLowerCase()}`;
-				if (host.cpu.level === "UNKNOWN") {
-					cpuCell.textContent = "n/a";
-				} else {
-					cpuCell.textContent = host.cpu.value.toFixed(1) + "%";
-				}
-
-				// Memory cell
-				const memCell = document.createElement("td");
-				memCell.className = `metric-cell level-${host.memory.level.toLowerCase()}`;
-				if (host.memory.level === "UNKNOWN") {
-					memCell.textContent = "n/a";
-				} else {
-					memCell.textContent = host.memory.value.toFixed(1) + "%";
-				}
-
-				// Disk cell
-				const diskCell = document.createElement("td");
-				diskCell.className = `metric-cell level-${host.disk.level.toLowerCase()}`;
-				if (host.disk.level === "UNKNOWN") {
-					diskCell.textContent = "n/a";
-				} else {
-					diskCell.textContent = host.disk.value.toFixed(1) + "% " + host.disk.name;
-				}
-
-				// Network cell
-				const netCell = document.createElement("td");
-				netCell.className = `metric-cell level-${host.network.level.toLowerCase()}`;
-				if (host.network.level === "UNKNOWN") {
-					netCell.textContent = "n/a";
-				} else {
-					netCell.textContent = host.network.value.toFixed(1) + "% " + host.network.name;
-				}
-
-				// Reason cell
-				const reasonCell = document.createElement("td");
-				reasonCell.textContent = host.reason || "";
-
-				hostRow.appendChild(expandCell);
-				hostRow.appendChild(nameCell);
-				hostRow.appendChild(levelCell);
-				hostRow.appendChild(cpuCell);
-				hostRow.appendChild(memCell);
-				hostRow.appendChild(diskCell);
-				hostRow.appendChild(netCell);
-				hostRow.appendChild(reasonCell);
-
-				hostRow.addEventListener("click", () => {
-					hostRow.classList.toggle("expanded");
-					if (hostRow.classList.contains("expanded")) {
-						state.expandedHosts.add(host.name);
-						renderHostSubRows(tbody, hostRow, host);
-					} else {
-						state.expandedHosts.delete(host.name);
-						removeHostSubRows(hostRow);
-					}
-				});
-
-				tbody.appendChild(hostRow);
-
-				// Add sub-rows if expanded
-				if (state.expandedHosts.has(host.name)) {
-					renderHostSubRows(tbody, hostRow, host);
-				}
+		// The read-only drawers of the status pages: a target (overview) and a host (system). They are read by everyone and
+		// hold no form; manager.js re-renders the open one on each poll. opts.edit: the target is a known target, so the
+		// drawer links to its settings.
+		function statusDrawer(tab, item, opts = {}) {
+			if (!state.lastData) return null;
+			if (tab === "overview") {
+				const t = (state.lastData.targets || []).find((x) => x.name === item);
+				return t ? targetDrawer(t, opts) : null;
 			}
+			if (tab !== "system") return null;
+			const host = (state.lastData.hosts || []).find((x) => x.name === item);
+			return host ? hostDrawer(host) : null;
+		}
+
+		function targetDrawer(t, opts) {
+			const subs = (t.subs || []).map((sub) => {
+				const seen = sub.last_seen ? new Date(sub.last_seen) : null;
+				return h("tr", {},
+					h("td", { text: sub.name }),
+					h("td", { text: sub.interval }),
+					h("td", { text: formatRelativeTime(seen), title: seen ? seen.toISOString() : "" }),
+					h("td", { text: sub.count }),
+					h("td", {}, h("span", { class: `badge ${statusClass(sub.status)}`, text: sub.status })),
+					h("td", { text: sub.reason || "" }));
+			});
+			return {
+				title: `Target ${t.name}`,
+				readonly: true,
+				value: {},
+				render: () => [
+					h("dl", { class: "detail" },
+						h("dt", { text: "Status" }), h("dd", {}, targetBadge(t)),
+						h("dt", { text: "Reason" }), h("dd", { text: t.reason || "–" }),
+						h("dt", { text: "Address" }), h("dd", { text: t.address || "–" }),
+						h("dt", { text: "Owner" }), h("dd", { text: t.owner || "–" })),
+					h("h3", { text: "Subscriptions" }),
+					h("div", { class: "table-wrapper" }, h("table", {},
+						h("thead", {}, h("tr", {}, ...["Subscription", "Interval", "Last seen", "Events", "Status", "Reason"].map((x) => h("th", { text: x })))),
+						h("tbody", {}, ...(subs.length ? subs : [emptyRow(6, "No subscriptions")])))),
+					opts.edit ? h("p", {}, h("a", { href: "#targets/" + encodeURIComponent(t.name), text: "Edit target" })) : null,
+				],
+			};
+		}
+
+		function hostDrawer(host) {
+			// table lists the disks or the network interfaces of a host: the name, its level and value, and the detail.
+			const table = (title, first, list) => [
+				h("h3", { text: title }),
+				h("div", { class: "table-wrapper" }, h("table", {},
+					h("thead", {}, h("tr", {}, ...[first, "Level", "Used", "Detail"].map((x) => h("th", { text: x })))),
+					h("tbody", {}, ...((list || []).length
+						? list.map((m) => h("tr", {}, h("td", { text: m.name }), h("td", {}, levelBadge(m.level)), h("td", {}, metricSpan(m)), h("td", { text: m.detail || "" })))
+						: [emptyRow(4, "None reported")])))),
+			];
+			return {
+				title: `Host ${host.name}`,
+				readonly: true,
+				value: {},
+				render: () => [
+					h("dl", { class: "detail" },
+						h("dt", { text: "Level" }), h("dd", {}, levelBadge(host.level)),
+						h("dt", { text: "Reason" }), h("dd", { text: host.reason || "–" }),
+						h("dt", { text: "Updated" }), h("dd", { text: formatRelativeTime(new Date(host.updated)) }),
+						h("dt", { text: "CPU" }), h("dd", {}, metricSpan(host.cpu)),
+						h("dt", { text: "Memory" }), h("dd", {}, metricSpan(host.memory))),
+					...table("Disks", "Disk", host.disks),
+					...table("Network interfaces", "Interface", host.nics),
+				],
+			};
 		}
 
 		async function fetchStatus() {
@@ -897,6 +696,7 @@
 				state.lastSuccessTime = new Date();
 				errorBanner.hidden = true;
 				errorBanner.textContent = "Cannot reach monitor API";
+				document.dispatchEvent(new Event("statusupdate")); // manager.js keeps the open status drawer current
 
 				// Render each section with its own error handling
 				try {
@@ -1081,33 +881,7 @@
 			const node = state.topology.nodes.find(n => n.id === nodeId);
 			if (!node || node.kind !== "target") return;
 
-			// Add to expanded targets
-			state.expandedTargets.add(node.target);
-			history.replaceState(null, "", "#overview"); // the overview is on screen already
-
-			// Render targets (which will expand this one)
-			if (state.lastData) {
-				renderTargets(state.lastData.targets);
-
-				// Find and scroll to the target row
-				const targetName = node.target;
-				let targetRow = null;
-				const tbody = document.getElementById("targets");
-				for (const row of tbody.querySelectorAll("tr.target-row")) {
-					if (row.dataset.name === targetName) {
-						targetRow = row;
-						break;
-					}
-				}
-
-				if (targetRow) {
-					targetRow.scrollIntoView({ block: "center" });
-					targetRow.classList.add("highlight");
-					setTimeout(() => {
-						targetRow.classList.remove("highlight");
-					}, 1500);
-				}
-			}
+			window.openItem("overview", node.target);
 		});
 		let metricsSeq = 0;
 		async function loadMetrics() {
@@ -1172,6 +946,10 @@
 		// only while a status tab is shown.
 		let pollTimer = null;
 		window.statusView = {
+			ready() {
+				return state.lastData !== null;
+			},
+			drawer: statusDrawer,
 			show(tab, params) {
 				if (tab === "metrics") {
 					for (const [k, id] of Object.entries(metricsInputs)) {

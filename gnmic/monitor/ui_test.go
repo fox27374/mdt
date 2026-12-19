@@ -49,10 +49,6 @@ func TestUIHandler(t *testing.T) {
 			t.Error("expected body to contain 'id=\"topologyView\"'")
 		}
 
-		if !strings.Contains(body, "id=\"tableView\"") {
-			t.Error("expected body to contain 'id=\"tableView\"'")
-		}
-
 		if !strings.Contains(body, "id=\"topologySvg\"") {
 			t.Error("expected body to contain 'id=\"topologySvg\"'")
 		}
@@ -95,12 +91,11 @@ func TestUIHandler(t *testing.T) {
 			t.Error("expected body to contain 'id=\"topologyTooltip\"'")
 		}
 
-		if !strings.Contains(body, "dataset.name") {
-			t.Error("expected body to contain 'dataset.name'")
-		}
-
-		if !strings.Contains(body, "scrollIntoView") {
-			t.Error("expected body to contain 'scrollIntoView'")
+		// A target node opens the target's drawer; the rows of the Targets table are keyed by name.
+		for _, want := range []string{"window.openItem(\"overview\"", "dataset.key", "statusupdate"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("expected body to contain %q", want)
+			}
 		}
 
 		if !strings.Contains(body, "closest(") {
@@ -127,8 +122,8 @@ func TestUIHandler(t *testing.T) {
 			t.Error("expected body to contain 'function renderHosts'")
 		}
 
-		if !strings.Contains(body, "expandedHosts") {
-			t.Error("expected body to contain 'expandedHosts'")
+		if !strings.Contains(body, "function hostDrawer") {
+			t.Error("expected body to contain 'function hostDrawer'")
 		}
 
 		if !strings.Contains(body, "level-crit") {
