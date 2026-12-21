@@ -295,7 +295,8 @@ func TestSinglePage(t *testing.T) {
 	for _, want := range []string{
 		`src="/status.js"`, `src="/manager.js"`, `aria-label="Site menu"`,
 		`id="statusMenu"`, `<h2>Status</h2>`, `id="settingsMenu"`, `<h2>Settings</h2>`,
-		`data-tab="overview"`, `data-tab="profiles"`, `data-tab="otel"`, `id="loginBtn"`,
+		`data-tab="overview"`, `data-tab="profiles"`, `data-tab="connections"`, `id="loginBtn"`,
+		`id="tabConnections"`, `id="connNetbox"`, `id="connSplunk"`, `id="netbox"`, `id="otel"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page has no %s", want)

@@ -147,7 +147,7 @@ function run(fn) {
 // --- page shell: menu, routes and login ----------------------------------------------------------------------------
 
 const STATUS_TABS = ["overview", "system", "metrics"];
-const SETTINGS_TABS = ["profiles", "credentials", "sites", "targets", "netbox", "defaults", "otel", "deploy"];
+const SETTINGS_TABS = ["profiles", "credentials", "sites", "targets", "connections", "defaults", "deploy"];
 const READONLY_TABS = ["overview", "system"]; // the status tabs with a read-only drawer for an item (a target, a host)
 
 // PAGE_INFO: the page title and the one-line subtitle of each tab, in the header.
@@ -159,9 +159,8 @@ const PAGE_INFO = {
 	credentials: ["Credential sets", "Write-only secrets for the targets"],
 	sites: ["Sites", "Telemetry sites of the targets"],
 	targets: ["Targets", "Devices mdt subscribes to"],
-	netbox: ["NetBox", "Targets from NetBox"],
+	connections: ["External connections", "NetBox target source and Splunk output"],
 	defaults: ["Platform defaults", "What a new target of each platform gets"],
-	otel: ["Splunk output", "OpenTelemetry collector and Splunk HEC"],
 	deploy: ["Deploy", "Pending changes, the history and rollback"],
 };
 
@@ -175,6 +174,13 @@ function route() {
 		name = "targets";
 		item = undefined;
 		history.replaceState(null, "", "#targets");
+	}
+	let anchor = ""; // the NetBox or Splunk part of the Connections page, which an old deep link scrolls to
+	if (name === "netbox" || name === "otel") { // the NetBox and Splunk pages are one Connections page now
+		anchor = name === "netbox" ? "connNetbox" : "connSplunk";
+		name = "connections";
+		item = undefined;
+		history.replaceState(null, "", "#connections");
 	}
 	let tab = [...STATUS_TABS, ...SETTINGS_TABS].includes(name) ? name : "overview";
 	if (SETTINGS_TABS.includes(tab) && state.manager !== true) tab = "overview";
@@ -203,6 +209,7 @@ function route() {
 	$("whoami").hidden = !loggedIn;
 	$("whoami").textContent = loggedIn ? state.user + " ·" : "";
 	$("logoutBtn").hidden = !loggedIn;
+	if (anchor) $(anchor).scrollIntoView();
 }
 
 // refreshMe reads the login state and returns true when the page can load its data. A 404 from /api/v1/me means the
@@ -1309,18 +1316,19 @@ function tokenRow(label, path, stateKey, saved, after) {
 	return h("div", { class: "row" }, tokenControls(label, path, stateKey, saved, after));
 }
 
-// renderSplunkMarker marks the Splunk menu item and its page: an orange dot while the collector is on and the HEC
+// renderSplunkMarker marks the Connections menu item and the Splunk heading: an orange dot while the collector is on and the HEC
 // endpoint or token is missing; the missing inputs get the required mark. Called after every render of the page
 // and after the token status changes.
 function renderSplunkMarker() {
 	const endpoint = $("splunkEndpoint");
-	if (!state.draft || !endpoint) return; // the Splunk page is not drawn yet
+	if (!state.draft || !endpoint) return; // the Splunk part is not drawn yet
 	const o = state.draft.otel;
 	const endpointMissing = o.enabled && String(o["hec-endpoint"] || "").trim() === "";
 	const tokenMissing = o.enabled && !state.tokenSet;
 	const needed = endpointMissing || tokenMissing;
 	$("splunkSetupDot").hidden = !needed;
-	$("tabSplunk").title = needed ? "Splunk HEC endpoint or token missing" : "Splunk";
+	$("connectionsSetupDot").hidden = !needed;
+	$("tabConnections").title = needed ? "Splunk HEC endpoint or token missing" : "Connections";
 	for (const [input, missing] of [[endpoint, endpointMissing], [$("splunkToken"), tokenMissing]]) {
 		input.classList.toggle("required-missing", missing);
 		input.setAttribute("aria-invalid", String(missing));

@@ -192,9 +192,12 @@
 			text-decoration: none;
 		}
 
-		/* Orange dot on the Splunk menu item while its setup is missing; it stays on the icon when the rail is collapsed. */
+		/* Orange dot on the Connections menu item while the Splunk setup is missing; it stays on the icon when the rail is collapsed. */
 		.setup-dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background-color: var(--warn); }
 		.app.nav-collapsed .setup-dot { top: 8px; right: 10px; }
+		/* The dot next to the Splunk heading is inline, not on the menu icon. */
+		h2 .setup-dot:not([hidden]) { position: static; display: inline-block; margin-left: 8px; vertical-align: middle; }
+		.section-gap { margin-top: 32px; }
 
 		.menu a[aria-current="page"] {
 			background-color: var(--accent-soft);
@@ -967,9 +970,8 @@
 						<li><a href="#credentials" data-tab="credentials" title="Credential sets"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg><span class="menu-label">Credential sets</span></a></li>
 						<li><a href="#sites" data-tab="sites" title="Sites"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span class="menu-label">Sites</span></a></li>
 						<li><a href="#targets" data-tab="targets" title="Targets"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="menu-label">Targets</span></a></li>
-						<li><a href="#netbox" data-tab="netbox" title="NetBox"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span class="menu-label">NetBox</span></a></li>
+						<li><a id="tabConnections" href="#connections" data-tab="connections" title="Connections"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7zM12 17v5"/></svg><span class="menu-label">Connections</span><span class="setup-dot" id="connectionsSetupDot" hidden></span></a></li>
 						<li><a href="#defaults" data-tab="defaults" title="Platform defaults"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="menu-label">Platform defaults</span></a></li>
-						<li><a id="tabSplunk" href="#otel" data-tab="otel" title="Splunk"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="menu-label">Splunk</span><span class="setup-dot" id="splunkSetupDot" hidden></span></a></li>
 					</ul>
 				</div>
 				<div class="menu" id="deployMenu" hidden>
@@ -1230,16 +1232,15 @@
 				</div>
 			</section>
 
-			<section data-tab="netbox" hidden>
+			<section data-tab="connections" hidden>
+				<div class="section-head"><h2 id="connNetbox">NetBox</h2></div>
 				<div id="netbox"></div>
+				<div class="section-head section-gap"><h2 id="connSplunk">Splunk<span class="setup-dot" id="splunkSetupDot" hidden></span></h2></div>
+				<div id="otel"></div>
 			</section>
 
 			<section data-tab="defaults" hidden>
 				<div id="defaults"></div>
-			</section>
-
-			<section data-tab="otel" hidden>
-				<div id="otel"></div>
 			</section>
 
 
