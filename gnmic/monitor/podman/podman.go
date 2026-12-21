@@ -177,7 +177,7 @@ type deploymentState struct {
 }
 
 // GetDeployment returns the Deployment name with the annotations it was last patched with. A Deployment never
-// patched has none, so the first reconcile records its hash without a restart.
+// patched has none.
 func (b *Backend) GetDeployment(_ context.Context, name string) (*kube.Deployment, error) {
 	st, err := b.readDeployment(name)
 	if err != nil {
@@ -189,8 +189,9 @@ func (b *Backend) GetDeployment(_ context.Context, name string) (*kube.Deploymen
 }
 
 // PatchDeployment merges annotations into the Deployment name. A changed annotation that had a value before adds the
-// Deployment's compose services to the restart marker. The marker is written before the annotations: a failure in
-// between repeats the restart on the next reconcile.
+// Deployment's compose services to the restart marker, and so does the first patch of a Deployment: compose starts
+// the services before the monitor renders their config, so they must restart once after a fresh start. The marker is
+// written before the annotations: a failure in between repeats the restart on the next reconcile.
 func (b *Backend) PatchDeployment(_ context.Context, name string, annotations map[string]string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -205,7 +206,7 @@ func (b *Backend) PatchDeployment(_ context.Context, name string, annotations ma
 	if st.Annotations == nil {
 		st.Annotations = map[string]string{}
 	}
-	changed := false
+	changed := len(st.Annotations) == 0 && len(annotations) > 0 // never patched
 	for k, v := range annotations {
 		if prev := st.Annotations[k]; prev != "" && prev != v {
 			changed = true

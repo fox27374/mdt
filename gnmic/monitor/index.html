@@ -175,6 +175,7 @@
 		}
 
 		.menu a {
+			position: relative;
 			display: flex;
 			align-items: center;
 			gap: 12px;
@@ -190,6 +191,10 @@
 			color: var(--text);
 			text-decoration: none;
 		}
+
+		/* Orange dot on the Splunk menu item while its setup is missing; it stays on the icon when the rail is collapsed. */
+		.setup-dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background-color: var(--warn); }
+		.app.nav-collapsed .setup-dot { top: 8px; right: 10px; }
 
 		.menu a[aria-current="page"] {
 			background-color: var(--accent-soft);
@@ -927,6 +932,13 @@
 		.btn-link { display: inline-block; padding: 7px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--text); font-size: 13px; font-weight: 500; text-decoration: none; }
 		.btn-link:hover { background-color: var(--panel-raised); text-decoration: none; }
 		input.wide-input { width: min(100%, 560px); font-family: ui-monospace, Menlo, monospace; }
+		.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+		.card-head h3 { margin: 0; }
+		.row > .grow { flex: 1 1 260px; }
+		.grow input { width: 100%; min-width: 0; box-sizing: border-box; }
+		.required-hint { display: none; color: var(--error); font-size: 12px; }
+		input.required-missing { border-color: var(--error); }
+		input.required-missing + .required-hint { display: inline; }
 		@media (max-width: 900px) {
 			.switch { min-height: 44px; }
 		}
@@ -957,7 +969,7 @@
 						<li><a href="#targets" data-tab="targets" title="Targets"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="menu-label">Targets</span></a></li>
 						<li><a href="#netbox" data-tab="netbox" title="NetBox"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span class="menu-label">NetBox</span></a></li>
 						<li><a href="#defaults" data-tab="defaults" title="Platform defaults"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="menu-label">Platform defaults</span></a></li>
-						<li><a href="#otel" data-tab="otel" title="Splunk"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="menu-label">Splunk</span></a></li>
+						<li><a id="tabSplunk" href="#otel" data-tab="otel" title="Splunk"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span class="menu-label">Splunk</span><span class="setup-dot" id="splunkSetupDot" hidden></span></a></li>
 					</ul>
 				</div>
 				<div class="menu" id="deployMenu" hidden>

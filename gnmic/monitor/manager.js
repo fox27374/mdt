@@ -288,6 +288,7 @@ async function refreshStatus() {
 	]);
 	state.creds = creds;
 	state.tokenSet = tok.set;
+	renderSplunkMarker();
 	state.history = hist;
 	state.netboxToken = nbTok.set;
 	await refreshChanges();
@@ -1288,10 +1289,11 @@ function switchField(label, obj, key, field, visible = true) {
 		visible ? label : h("span", { class: "visually-hidden", text: label }), box, h("span", { class: "track" }));
 }
 
-// tokenRow is a write-only token: a password input and a button that stores it at once. stateKey is the state flag
-// of its set/not set pill; after runs once the token is saved.
-function tokenRow(label, path, stateKey, saved, after) {
-	const input = h("input", { type: "password", autocomplete: "new-password", "aria-label": label });
+// tokenControls is a write-only token as row cells: a label, a password input (props as for textField), a button that
+// stores it at once and the set/not set pill. stateKey is the state flag of the pill; after runs once the token is saved.
+// The hint shows only while renderSplunkMarker marks the input required.
+function tokenControls(label, path, stateKey, saved, after, props = {}) {
+	const input = h("input", { type: "password", autocomplete: "new-password", "aria-label": label, ...props });
 	const btn = h("button", { type: "button", text: "Save token", onclick: run(async () => {
 		await api("PUT", path, { token: input.value });
 		input.value = "";
@@ -1299,29 +1301,56 @@ function tokenRow(label, path, stateKey, saved, after) {
 		setStatus(saved);
 		after();
 	}) });
-	return h("div", { class: "row" }, h("span", { text: label + " " }), input, btn,
-		h("span", { class: state[stateKey] ? "pill ok" : "pill", text: state[stateKey] ? "set" : "not set" }));
+	return [h("span", { text: label + " " }), input, h("span", { class: "required-hint", text: "required" }), btn,
+		h("span", { class: state[stateKey] ? "pill ok" : "pill", text: state[stateKey] ? "set" : "not set" })];
 }
 
-// renderOtel: the collector switch, then the Splunk HEC, the data paths and the add-on download. With the collector
-// off the other cards stay visible but disabled (their values are kept).
+function tokenRow(label, path, stateKey, saved, after) {
+	return h("div", { class: "row" }, tokenControls(label, path, stateKey, saved, after));
+}
+
+// renderSplunkMarker marks the Splunk menu item and its page: an orange dot while the collector is on and the HEC
+// endpoint or token is missing; the missing inputs get the required mark. Called after every render of the page
+// and after the token status changes.
+function renderSplunkMarker() {
+	const endpoint = $("splunkEndpoint");
+	if (!state.draft || !endpoint) return; // the Splunk page is not drawn yet
+	const o = state.draft.otel;
+	const endpointMissing = o.enabled && String(o["hec-endpoint"] || "").trim() === "";
+	const tokenMissing = o.enabled && !state.tokenSet;
+	const needed = endpointMissing || tokenMissing;
+	$("splunkSetupDot").hidden = !needed;
+	$("tabSplunk").title = needed ? "Splunk HEC endpoint or token missing" : "Splunk";
+	for (const [input, missing] of [[endpoint, endpointMissing], [$("splunkToken"), tokenMissing]]) {
+		input.classList.toggle("required-missing", missing);
+		input.setAttribute("aria-invalid", String(missing));
+	}
+}
+
+// renderOtel: the Splunk HEC card (its Enabled switch in the title row), then the data paths and the add-on download.
+// With the collector off the switch stays usable and the other fields stay visible but disabled (their values are kept).
 function renderOtel() {
 	const o = state.draft.otel;
 	const ix = o.indexes;
 	const enabled = switchField("Enabled", o, "enabled", "otel.enabled");
 	// Re-render after the change event: onEdit (on document) must still see the switch inside #otel to save it.
 	enabled.querySelector("input").addEventListener("change", () => setTimeout(renderOtel));
+	const endpoint = textField("HEC endpoint", o, "hec-endpoint", "otel.hec-endpoint",
+		{ id: "splunkEndpoint", placeholder: "from SPLUNK_HEC_ENDPOINT (environment)" });
+	endpoint.classList.add("grow");
+	endpoint.querySelector("input").addEventListener("input", renderSplunkMarker);
+	endpoint.append(h("span", { class: "required-hint", text: "required" }));
 	const row = (...cells) => h("tr", {}, cells.map((c) => h("td", {}, c)));
 	$("otel").replaceChildren(
-		h("div", { class: "card" }, h("h3", { text: "Collector" }), enabled,
-			o.enabled ? null : h("p", { class: "muted", text: "The collector is off: no data is sent to Splunk." })),
+		h("div", { class: "card" },
+			h("div", { class: "card-head" }, h("h3", { text: "Splunk HEC" }), enabled),
+			o.enabled ? null : h("p", { class: "muted", text: "The collector is off: no data is sent to Splunk." }),
+			h("fieldset", { class: "off-rest", disabled: !o.enabled },
+				h("div", { class: "row" }, endpoint,
+					tokenControls("HEC token", "/api/v1/otel/token", "tokenSet", "HEC token saved; it takes effect with the next Deploy", () => { renderOtel(); renderWizard(); }, { id: "splunkToken" }),
+					switchField("Skip TLS verify", o, "skip-verify", "otel.skip-verify")),
+				h("p", { class: "muted", text: "Token saves at once; all settings apply with Deploy." }))),
 		h("fieldset", { class: "off-rest", disabled: !o.enabled },
-			h("div", { class: "card" }, h("h3", { text: "Splunk HEC" }),
-				h("div", { class: "row" }, textField("HEC endpoint", o, "hec-endpoint", "otel.hec-endpoint",
-					{ placeholder: "from SPLUNK_HEC_ENDPOINT (environment)" })),
-				tokenRow("HEC token", "/api/v1/otel/token", "tokenSet", "HEC token saved; it takes effect with the next Deploy", () => { renderOtel(); renderWizard(); }),
-				h("div", { class: "row" }, switchField("Skip TLS verify", o, "skip-verify", "otel.skip-verify")),
-				h("p", { class: "muted", text: "The token saves at once and takes effect with the next Deploy. The endpoint applies with Deploy." })),
 			h("div", { class: "card" }, h("h3", { text: "Data paths" }),
 				h("div", { class: "table-wrapper" }, h("table", {},
 					h("thead", {}, h("tr", {}, ["Path", "Receives", "On", "Index"].map((t) => h("th", { text: t })))),
@@ -1343,6 +1372,7 @@ function renderOtel() {
 				o.enabled
 					? h("a", { class: "btn-link", href: "/api/v1/render/otel-addon.yaml", download: "otel-addon.yaml", text: "Download otel-addon.yaml" })
 					: h("p", { class: "muted", text: "No add-on while the collector is off." }))));
+	renderSplunkMarker();
 }
 
 // --- changes: autosave, pending changes and Deploy -----------------------------------------------------------------

@@ -101,7 +101,7 @@ func TestSecretEnvFileAndMode(t *testing.T) {
 	}
 }
 
-func TestPatchDeploymentWritesMarkerOnlyOnChange(t *testing.T) {
+func TestPatchDeploymentRestartsOnFirstPatchAndChange(t *testing.T) {
 	b, dir := mustBackend(t)
 	ctx := context.Background()
 	marker := filepath.Join(dir, "restart")
@@ -111,11 +111,16 @@ func TestPatchDeploymentWritesMarkerOnlyOnChange(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The first hash of a Deployment is recorded without a restart.
+	// The first patch of each Deployment restarts its services once: compose started them before the config was rendered.
 	patch("gnmic", "h1")
 	patch("gnmic-output", "o1")
-	if _, pending := b.RestartPending(); pending {
-		t.Fatal("first hash wrote the marker")
+	patch("otel-collector", "c1")
+	raw, err := os.ReadFile(marker)
+	if err != nil || string(raw) != "gnmic-1\ngnmic-2\ngnmic-output\notel-collector\n" {
+		t.Fatalf("first patch marker = %q, %v", raw, err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
 	}
 	d, err := b.GetDeployment(ctx, "gnmic")
 	if err != nil || d.Spec.Template.Metadata.Annotations["mdt/config-hash"] != "h1" {
@@ -130,7 +135,7 @@ func TestPatchDeploymentWritesMarkerOnlyOnChange(t *testing.T) {
 	patch("gnmic", "h2")
 	patch("gnmic", "h3")
 	patch("gnmic-output", "o2")
-	raw, err := os.ReadFile(marker)
+	raw, err = os.ReadFile(marker)
 	if err != nil {
 		t.Fatal(err)
 	}

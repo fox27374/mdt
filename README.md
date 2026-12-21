@@ -155,8 +155,8 @@ PODMAN_UID=$(id -u) XDG_RUNTIME_DIR=/run/user/$(id -u) podman-compose --in-pod f
 Without the bundled OTel collector, add `-f compose.no-otel.yaml` and name the services:
 `up -d consul nats gnmic-1 gnmic-2 gnmic-output node-exporter podman-exporter monitor`.
 
-The monitor renders the configs at its first start. Until then `gnmic-1`, `gnmic-2`, `gnmic-output` and `otel-collector`
-may restart a few times (`restart: unless-stopped`); they settle once `state/` holds the configs.
+The monitor renders the configs at its first start and then restarts `gnmic-1`, `gnmic-2`, `gnmic-output` and `otel-collector`
+once, because they started before the configs existed; they may also restart a few times (`restart: unless-stopped`) until `state/` holds the configs.
 
 **Restart helper** (once per host): a deploy that changes a gnmic or otel config writes `state/restart`, and a user
 systemd path unit runs `mdt-apply`, which recreates the affected containers and removes the marker:
