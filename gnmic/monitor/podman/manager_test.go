@@ -35,8 +35,13 @@ func TestManagerOverPodman(t *testing.T) {
 			t.Fatalf("Init did not render %s: %v", f, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, "restart")); !os.IsNotExist(err) {
-		t.Fatalf("first Init wrote a restart marker: %v", err)
+	// The first Init restarts the services once: compose started them before their config was rendered.
+	first, err := os.ReadFile(filepath.Join(dir, "restart"))
+	if err != nil || string(first) != "gnmic-1\ngnmic-2\ngnmic-output\notel-collector\n" {
+		t.Fatalf("first Init restart marker = %q, %v", first, err)
+	}
+	if err := os.Remove(filepath.Join(dir, "restart")); err != nil {
+		t.Fatal(err)
 	}
 
 	// A second start without changes writes no marker.
